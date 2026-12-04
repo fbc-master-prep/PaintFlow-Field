@@ -421,7 +421,7 @@ var state={tab:'colors',phoneMode:'draft',brand:'all',fam:'starter',q:'',shown:P
 
 function aliasOf(tag){var c=state.byKey.get(tag.key);return c?c.alias:(tag.alias||String(tag.key||'').replace(/-/g,''));}
 function tagHash(t){var c=state.byKey.get(t.key);return packTag(t,aliasOf(t),c?BRANDS[c.b].products:[],MAX_HASH);}
-function tagUrl(t){returnPAGE_URL+'#'+tagHash(t);}
+function tagUrl(t){return PAGE_URL+'#'+tagHash(t);}
 function loadColors(rows){
   var list=[],map=new Map(),al=new Map();
   rows.forEach(function(r){var c=makeColor(r);if(c&&!map.has(c.key)){map.set(c.key,c);if(!al.has(c.alias))al.set(c.alias,c);list.push(c);}});
@@ -754,9 +754,13 @@ $('dl').addEventListener('click',function(){
   var name=('Paint Tag '+(t.room||'')+' '+(t.surface||'')).replace(/[^A-Za-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim()+'.png';
   if(!dlApi){
     var download=document.createElement('a');
-    download.href=$('activeSticker').toDataURL('image/png');
+    var objectUrl=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
+    download.href=objectUrl;
     download.download=name;
+    document.body.appendChild(download);
     download.click();
+    download.remove();
+    setTimeout(function(){URL.revokeObjectURL(objectUrl);},60000);
     note('Sticker downloaded.');
     return;
   }
