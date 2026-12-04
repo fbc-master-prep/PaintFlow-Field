@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paint Tag Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan: a color matching booth. Chrome stays neutral gray so paint colors read true; one blue marks what you can press. Phone first: one column with a tab bar; on a wide screen the work area sits left and the phone scan right. */
+:root{--bg:#E3E4E2;--panel:#F7F7F5;--raise:#FFFFFF;--ink:#16181A;--muted:#5B5F63;--line:#C6C8C9;--accent:#1B4FD6;--on-accent:#FFFFFF;--edge:rgba(0,0,0,.16);--warn:#8A5A00;
+--display:"Barlow Condensed","Arial Narrow",sans-serif;--body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1A1B1D;--panel:#242528;--raise:#2E3033;--ink:#ECEDEE;--muted:#A3A7AB;--line:#414448;--accent:#8CABFF;--on-accent:#0A1230;--edge:rgba(255,255,255,.22);--warn:#E3B45A;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1A1B1D;--panel:#242528;--raise:#2E3033;--ink:#ECEDEE;--muted:#A3A7AB;--line:#414448;--accent:#8CABFF;--on-accent:#0A1230;--edge:rgba(255,255,255,.22);--warn:#E3B45A;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--body);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button,a{touch-action:manipulation}
+h1,h2,h3{font-family:var(--display);font-weight:700;text-wrap:balance;margin:0;letter-spacing:.02em;text-transform:uppercase}
+p{margin:0}
+.mono{font-family:var(--mono)}
+.fine{font-size:12.5px;color:var(--muted);max-width:65ch}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;max-width:1240px;margin:0 auto;padding:18px 20px 12px}
+.brandmark{font:700 30px/1 var(--display);text-transform:uppercase;letter-spacing:.05em}
+.pill{display:inline-block;font:500 11.5px/1 var(--mono);border:1px solid var(--line);border-radius:999px;padding:5px 9px;color:var(--muted);white-space:nowrap}
+.top p{color:var(--muted);flex:1 1 320px;max-width:65ch}
+@media (max-width:999px){.top{padding:12px 14px 8px}.brandmark{font-size:26px}.top p{flex-basis:100%;font-size:13.5px}}
+</style>
+<header class="top">
+  <span class="brandmark">Paint Tag</span><span class="pill">Prototype</span>
+  <p>Pick the paint color, stick a QR tag in the room, and anyone who scans it sees the color and can reorder it.</p>
+</header>
+
+<style>
+.app{max-width:1240px;margin:0 auto;padding:0 20px 48px}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.steps button{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer;font-weight:500}
+.steps button b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 12px/1 var(--mono);flex:none}
+.steps button[aria-current="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--raise)}
+.steps button[aria-current="true"] b{background:var(--accent);color:var(--on-accent)}
+.steps .sm{display:none}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:28px;align-items:start}
+.work{--pad:18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:var(--pad);min-width:0}
+.view{display:none}
+.app[data-tab="colors"] #view-colors,.app[data-tab="new-tag"] #view-new-tag,.app[data-tab="saved"] #view-saved{display:block}
+.scan{position:sticky;top:16px;min-width:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 16px;border:1px solid var(--ink);border-radius:8px;background:transparent;color:var(--ink);font-weight:600;cursor:pointer;text-decoration:none;text-align:center}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn:hover{filter:brightness(1.1)}
+.linkbtn{border:0;background:none;padding:10px 6px;color:var(--accent);cursor:pointer;text-decoration:underline;font-size:13px}
+.lbl{display:block;font:600 13px/1.2 var(--display);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 5px}
+input[type="text"],input[type="search"],input[type="date"],input[type="number"],select,textarea{width:100%;min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--raise)}
+.twocol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+@media (min-width:1000px){.only-narrow{display:none!important}}
+@media (max-width:999px){
+  .app{padding:0 14px 28px}
+  .cols{grid-template-columns:minmax(0,1fr)}
+  .scan{position:static}
+  .app:not([data-tab="scan"]) .scan{display:none}
+  .app[data-tab="scan"] .work{display:none}
+  .steps{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 -14px 12px;padding:8px 14px;background:var(--bg);border-bottom:1px solid var(--line)}
+  .steps button{justify-content:center;gap:6px;padding:6px 2px;min-height:46px;font-size:14px;min-width:0}
+  .steps .lg{display:none}
+  .steps .sm{display:inline}
+  .btn{min-height:46px}
+  input[type="text"],input[type="search"],input[type="date"],input[type="number"],select,textarea{font-size:16px;min-height:46px}
+  body[data-guest] .steps,body[data-guest] .top p,body[data-guest] .scanhead{display:none}
+}
+@media (max-width:720px){.twocol{grid-template-columns:minmax(0,1fr)}.work{--pad:14px}}
+</style>
+<main class="app" id="app" data-tab="colors">
+  <nav class="steps" id="steps" aria-label="Steps">
+    <button type="button" data-tab="colors" aria-current="true"><b>1</b><span class="lg">Pick a color</span><span class="sm">Colors</span></button>
+    <button type="button" data-tab="new-tag"><b>2</b><span class="lg">Tag the surface</span><span class="sm">Tag</span></button>
+    <button type="button" data-tab="saved"><b>3</b><span class="lg">Saved tags</span><span class="sm">Saved</span></button>
+    <button type="button" data-tab="scan" class="only-narrow"><b>4</b><span class="sm">Scan</span></button>
+  </nav>
+  <div class="cols">
+    <section class="work" aria-label="Work area">
+
+<style>
+.picked{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--raise);margin:0 0 16px}
+.picked .chip{width:64px;height:64px;border-radius:8px;border:1px solid var(--edge);flex:none}
+.picked .who{flex:1 1 180px;min-width:0}
+.picked .who strong{display:block;font:700 26px/1.1 var(--display);letter-spacing:.02em;overflow-wrap:anywhere}
+.picked .who span{display:block;font:400 12.5px/1.4 var(--mono);color:var(--muted)}
+.picked .acts{display:flex;flex-wrap:wrap;gap:8px}
+.filters{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:0 0 12px}
+.filters>*{min-width:0}
+.seg,.chips{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.chips button{min-height:36px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--raise);cursor:pointer;font-size:13.5px;white-space:nowrap}
+.seg button small{font:400 11.5px/1 var(--mono);color:var(--muted);margin-left:6px}
+.seg button[aria-pressed="true"],.chips button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.seg button[aria-pressed="true"] small{color:inherit;opacity:.75}
+.count{font:400 12.5px/1.4 var(--mono);color:var(--muted);margin:0 0 10px;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:10px;min-height:120px}
+.sw{display:flex;flex-direction:column;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--raise);cursor:pointer;text-align:left;overflow:hidden;min-width:0}
+.sw i{display:block;aspect-ratio:5/4;border-bottom:1px solid var(--edge)}
+.sw b{font-weight:500;font-size:13px;line-height:1.2;padding:6px 8px 0;overflow-wrap:anywhere}
+.sw span{font:400 11.5px/1.3 var(--mono);color:var(--muted);padding:2px 8px 7px}
+.sw[aria-pressed="true"]{outline:3px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+#more{margin:14px 0 0}
+#libnote{margin:14px 0 0}
+.selbar{display:none}
+@media (max-width:999px){
+  #picked{display:none}
+  .seg,.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 calc(var(--pad)*-1);padding:0 var(--pad) 4px}
+  .seg::-webkit-scrollbar,.chips::-webkit-scrollbar{display:none}
+  .seg button,.chips button{flex:none;min-height:42px}
+  .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  #more{width:100%}
+  .selbar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;gap:10px;margin:14px calc(var(--pad)*-1) calc(var(--pad)*-1);padding:10px var(--pad);background:var(--raise);border-top:1px solid var(--line);border-radius:0 0 12px 12px;box-shadow:0 -8px 18px rgba(0,0,0,.1)}
+  .selbar i{width:44px;height:44px;border-radius:8px;border:1px solid var(--edge);flex:none}
+  .selbar .who{flex:1 1 auto;min-width:0;display:grid}
+  .selbar .who b{font-weight:600;line-height:1.2;overflow-wrap:anywhere}
+  .selbar .who span{font:400 12px/1.3 var(--mono);color:var(--muted)}
+  .selbar .btn{flex:none}
+}
+@media (max-width:359px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+      <div class="view" id="view-colors">
+        <div class="picked" id="picked">
+          <span class="chip" style="background:#EDEAE0"></span>
+          <span class="who"><strong>Alabaster</strong><span>Sherwin-Williams SW 7008</span></span>
+        </div>
+        <div class="filters">
+          <label><span class="lbl">Search by name or number</span>
+            <input id="q" type="search" placeholder="Alabaster, SW 7008, HC-172" autocomplete="off" enterkeyhint="search"></label>
+          <div><span class="lbl">Paint maker</span><div class="seg" id="brandseg" role="group" aria-label="Paint maker"></div></div>
+          <div><span class="lbl">Color family, grouped automatically</span><div class="chips" id="famchips" role="group" aria-label="Color family"></div></div>
+        </div>
+        <p class="count" id="count" aria-live="polite">Loading colors</p>
+        <div class="grid" id="grid"></div>
+        <button class="btn" id="more" type="button" hidden>Show more colors</button>
+        <p class="fine" id="libnote">Sample library built from public color lists dated 2020 to 2022, so recent colors are missing. Screen colors are approximate. The live app would load each maker's current official list.</p>
+        <div class="selbar" id="selbar"></div>
+      </div>
+
+<style>
+.form{display:grid;gap:14px}
+.form .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.err{color:var(--warn);font-weight:500}
+.stickerbox{display:grid;gap:10px;min-width:0}
+.stickerbox h3,.listbox h3{font-size:20px}
+.sticker{display:block;width:100%;max-width:480px;height:auto;aspect-ratio:3/2;border:1px solid var(--edge);border-radius:10px;background:#fff;box-shadow:0 6px 18px rgba(0,0,0,.14)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.wrap{overflow-wrap:anywhere;font-size:12.5px}
+@media (max-width:999px){.form .btn.primary{width:100%}.row .btn{flex:1 1 150px}}
+@media (max-width:420px){.form .pair{grid-template-columns:minmax(0,1fr)}}
+</style>
+      <div class="view" id="view-new-tag">
+        <div class="twocol">
+          <form class="form" id="tagform" novalidate>
+            <div class="picked" id="picked2"></div>
+            <label><span class="lbl">Job or property</span><input id="f-job" type="text" maxlength="50" autocomplete="off"></label>
+            <label><span class="lbl">Room or area</span><input id="f-room" type="text" maxlength="50" autocomplete="off"></label>
+            <div class="pair">
+              <label><span class="lbl">Surface</span><select id="f-surface"></select></label>
+              <label><span class="lbl">Sheen</span><select id="f-sheen"></select></label>
+            </div>
+            <label><span class="lbl">Product line</span><input id="f-product" type="text" maxlength="40" list="productlist" autocomplete="off"><datalist id="productlist"></datalist></label>
+            <div class="pair">
+              <label><span class="lbl">Date painted</span><input id="f-date" type="date"></label>
+              <label><span class="lbl">Notes</span><input id="f-notes" type="text" maxlength="120" autocomplete="off"></label>
+            </div>
+            <p class="err" id="formerr" role="alert" hidden></p>
+            <div class="row"><button type="submit" class="btn primary">Save tag</button></div>
+            <p class="fine">The form opens with example values. Type over them.</p>
+          </form>
+          <div class="stickerbox">
+            <h3>Sticker preview</h3>
+            <canvas class="sticker" id="draftSticker" width="900" height="600" role="img" aria-label="Preview of the QR sticker for this tag"></canvas>
+            <p class="fine">Sized for a 3 by 2 inch label. The QR is real and updates as you type.</p>
+          </div>
+        </div>
+      </div>
+
+<style>
+.taglist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.taglist li{display:flex;align-items:center;gap:6px;min-width:0}
+.tagrow{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--raise);cursor:pointer;text-align:left}
+.tagrow.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.tagrow i{width:40px;height:40px;border-radius:6px;border:1px solid var(--edge);flex:none}
+.tagrow .tr{flex:1 1 auto;min-width:0;display:grid;gap:1px}
+.tagrow .tr b{font-weight:600;overflow-wrap:anywhere}
+.tagrow .tr span{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.listbox{display:grid;gap:10px;min-width:0}
+</style>
+      <div class="view" id="view-saved">
+        <div class="twocol">
+          <div class="stickerbox">
+            <h3 id="activeTitle">Sticker</h3>
+            <canvas class="sticker" id="activeSticker" width="900" height="600" role="img" aria-label="QR sticker for the selected tag"></canvas>
+            <div class="row">
+              <button class="btn primary only-narrow" type="button" data-go="scan">See what a scan shows</button>
+              <button class="btn" id="dl" type="button" hidden>Download sticker PNG</button>
+              <button class="btn" id="copy" type="button">Copy tag link</button>
+            </div>
+            <p class="fine" id="actnote" aria-live="polite"></p>
+            <p class="mono wrap" id="tagurl"></p>
+            <p class="fine">To try a real scan, point another phone's camera at this QR. The tag's room, surface, sheen and product travel inside the link, so whoever can open this page sees them without an account. A live sticker would point to your own short link instead, so a repaint updates the record without reprinting.</p>
+          </div>
+          <div class="listbox">
+            <h3>Tags</h3>
+            <p class="fine" id="dbnote"></p>
+            <ul class="taglist" id="taglist"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+<style>
+.scanhead{font-size:20px;margin:0 0 10px}
+.phone{border:10px solid #0F1012;border-radius:38px;background:#0F1012;box-shadow:0 18px 40px rgba(0,0,0,.28)}
+.screen{background:var(--panel);border-radius:28px;overflow:auto;min-height:460px;max-height:min(700px,calc(100vh - 110px))}
+.ph-top{display:flex;justify-content:space-between;gap:8px;padding:12px 16px 10px;font-size:12px;color:var(--muted)}
+.ph-hero{display:grid;gap:2px;align-content:end;min-height:176px;padding:16px;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge)}
+.ph-hero .b{font:600 13px/1.2 var(--display);letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+.ph-hero .n{font:700 34px/1.05 var(--display);letter-spacing:.01em;overflow-wrap:anywhere}
+.ph-hero .c{font:500 14px/1.3 var(--mono)}
+.ph-body{display:grid;gap:14px;padding:14px 16px 18px}
+.spec{display:grid;grid-template-columns:92px minmax(0,1fr);gap:7px 10px;margin:0}
+.spec dt{font:600 12.5px/1.5 var(--display);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.spec dd{margin:0;overflow-wrap:anywhere}
+.ph-body .btn{width:100%}
+.order{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--raise)}
+.order .og{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px}
+.acct{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:13px}
+.ph-note{padding:10px 12px;border:1px dashed var(--line);border-radius:10px;font-size:13px}
+.ph-foot{font-size:12px;color:var(--muted)}
+.guestfoot{display:none;gap:8px;margin:14px 0 0;justify-items:start}
+@media (max-width:999px){
+  .phone{border:0;background:none;box-shadow:none;border-radius:0;max-width:520px;margin:0 auto}
+  .screen{border:1px solid var(--line);border-radius:14px;max-height:none;min-height:0}
+  .ph-hero{min-height:200px}
+  body[data-guest] .guestfoot{display:grid;max-width:520px;margin:14px auto 0}
+}
+</style>
+    <aside class="scan" id="scan" aria-label="What the scan shows">
+      <h2 class="scanhead">What the scan shows</h2>
+      <div class="phone"><div class="screen" id="screen">
+        <div class="ph-top"><span>Draft preview</span><span class="mono">TAG</span></div>
+        <div class="ph-hero" style="background:#EDEAE0;color:#111"><span class="b">Sherwin-Williams</span><span class="n">Alabaster</span><span class="c">SW 7008</span></div>
+        <div class="ph-body"><p class="ph-foot">Example tag. Screen color is approximate.</p></div>
+      </div></div>
+      <div class="guestfoot">
+        <p class="fine">You opened a paint tag from the Paint Tag prototype. The data is sample data.</p>
+        <button type="button" class="btn" id="exitguest">Explore the prototype</button>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<script src="./qrcode.js"></script>
+<script>
+(function(){
+'use strict';
+/* The published address of this page. QR codes point here plus a tag name. */
+var PAGE_URL=window.location.origin+window.location.pathname;
+var MAX_HASH=120; /* longest tag name a QR link may carry; the viewer drops names past about 128 characters */
+var PAGE=96;
+var BRANDS={
+  sw:{name:'Sherwin-Williams',products:['ProMar 200 Zero VOC','ProMar 400','Duration Home','Emerald Interior','SuperPaint','Cashmere','Scuff Tuff','Pro Industrial DTM'],
+      account:'Sherwin-Williams PRO+ account',cta:'Continue at Sherwin-Williams',
+      where:'Opens this color on sherwin-williams.com, where you sign in with your own PRO+ account. One tap ordering into a linked account needs Sherwin-Williams to approve the connection.'},
+  bm:{name:'Benjamin Moore',products:['Ultra Spec 500','Regal Select','Aura','ben','Scuff-X','Advance'],
+      account:'Benjamin Moore retailer account',cta:'Continue at Benjamin Moore',
+      where:'Opens this color on benjaminmoore.com. Benjamin Moore orders are filled by an independent retailer you pick, so the account that matters is the one at that store.'},
+  ppg:{name:'PPG',products:['Speedhide','Speedhide Zero','Manor Hall','UltraLast','Break-Through!','Pitt-Tech Plus'],
+      account:'Store or Home Depot Pro account',cta:'Find it at The Home Depot',
+      where:'Opens a Home Depot search for this color code. PPG codes are also mixed at Pittsburgh Paints stores and dealers, which is where a contractor account would link.'}
+};
+var FAMS=['White','Neutral','Gray','Black','Brown','Red','Orange','Yellow','Green','Blue','Purple','Pink'];
+var SURFACES=['Walls','Ceiling','Trim','Doors','Cabinets','Exterior siding','Exterior trim','Other'];
+var SHEENS=['Flat','Matte','Eggshell','Satin','Semi-gloss','Gloss'];
+/* Starter set, shown before the full library file arrives. Same values as the library. */
+var STARTER=[
+["sw","SW 7008","Alabaster","EDEAE0"],["sw","SW 7005","Pure White","EDECE6"],["sw","SW 7029","Agreeable Gray","D1CBC1"],["sw","SW 7015","Repose Gray","CCC9C0"],
+["sw","SW 7036","Accessible Beige","D1C7B8"],["sw","SW 6204","Sea Salt","CDD2CA"],["sw","SW 9130","Evergreen Fog","95978A"],["sw","SW 7048","Urbane Bronze","54504A"],
+["sw","SW 7069","Iron Ore","434341"],["sw","SW 6244","Naval","2F3D4C"],["sw","SW 6258","Tricorn Black","2F2F30"],["sw","SW 6868","Real Red","BF2D32"],
+["bm","OC-17","White Dove","EFEEE5"],["bm","OC-65","Chantilly Lace","F4F6F1"],["bm","OC-117","Simply White","F6F6ED"],["bm","OC-45","Swiss Coffee","EEECE1"],
+["bm","HC-172","Revere Pewter","CBC6B8"],["bm","HC-173","Edgecomb Gray","D9D3C4"],["bm","HC-170","Stonington Gray","CACBC5"],["bm","HC-144","Palladian Blue","C1D1C9"],
+["bm","HC-166","Kendall Charcoal","676662"],["bm","HC-154","Hale Navy","434B56"],["bm","2062-10","Polo Blue","323A43"],["bm","2124-10","Wrought Iron","494A4B"],
+["ppg","PPG1001-1","Delicate White","F1F2EE"],["ppg","PPG1006-1","Gypsum","EEEDE4"],["ppg","PPG1009-2","Tornado","D1D3CF"],["ppg","PPG1025-3","Whiskers","D1CCC2"],
+["ppg","PPG1101-4","Rock Cliffs","C0AF92"],["ppg","PPG1125-4","Olive Sprig","ACAF95"],["ppg","PPG1160-6","Chinese Porcelain","3A5F7D"],["ppg","PPG1043-7","Black Flame","484B5A"]
+];
+/* Made-up example tags so the page opens in a working state. */
+var EXAMPLES=[
+ {id:'ex204w',key:'sw-7008',job:'Maple Court Apartments',room:'Unit 204 Living room',surface:'Walls',product:'ProMar 200 Zero VOC',sheen:'Eggshell',date:'2026-10-14',notes:'Two coats over spot prime.',example:true},
+ {id:'ex204t',key:'bm-oc-17',job:'Maple Court Apartments',room:'Unit 204 Trim and doors',surface:'Trim',product:'Advance',sheen:'Semi-gloss',date:'2026-10-15',notes:'',example:true},
+ {id:'ex120c',key:'ppg-1001-1',job:'Harbor Medical Office',room:'Suite 120 Corridor',surface:'Walls',product:'Speedhide',sheen:'Satin',date:'2026-09-02',notes:'',example:true}
+];
+function $(id){return document.getElementById(id);}
+function h(tag,attrs){
+  var e=document.createElement(tag),k,v,i,kid;
+  if(attrs){for(k in attrs){v=attrs[k];if(v==null||v===false)continue;
+    if(k==='class')e.className=v;else if(k==='text')e.textContent=v;else if(k==='style')e.style.cssText=v;
+    else if(k.slice(0,2)==='on')e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?'':v);}}
+  for(i=2;i<arguments.length;i++){kid=arguments[i];if(kid==null||kid===false)continue;
+    if(Array.isArray(kid)){kid.forEach(function(x){if(x!=null&&x!==false)e.append(x.nodeType?x:document.createTextNode(String(x)));});}
+    else e.append(kid.nodeType?kid:document.createTextNode(String(kid)));}
+  return e;
+}
+function fmt(n){return n.toLocaleString('en-US');}
+function slug(s){return String(s).toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');}
+function keyOf(b,code){var c=String(code).toLowerCase();if(b==='sw')c=c.replace('sw ','');if(b==='ppg')c=c.replace(/^ppg/,'');return b+'-'+c.replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');}
+function lumOf(r,g,b){function f(v){v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);}return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b);}
+function famOf(r,g,b){
+  var mx=Math.max(r,g,b)/255,mn=Math.min(r,g,b)/255,l=(mx+mn)/2,d=mx-mn,s=d===0?0:d/(1-Math.abs(2*l-1)),hh=0;
+  if(d){var R=r/255,G=g/255,B=b/255;if(mx===R)hh=((G-B)/d)%6;else if(mx===G)hh=(B-R)/d+2;else hh=(R-G)/d+4;hh*=60;if(hh<0)hh+=360;}
+  if(l>=0.86&&s<=0.4)return'White';
+  if(l<=0.2&&s<=0.35)return'Black';
+  if(s<0.08)return'Gray';
+  if(s<0.22&&(hh<70||hh>=330))return'Neutral';
+  if(s<0.12)return'Gray';
+  if(hh<15||hh>=345)return l>0.78?'Pink':(l<0.3&&s<0.45?'Brown':'Red');
+  if(hh<45)return(l<0.45||(s<0.45&&l<0.72))?'Brown':'Orange';
+  if(hh<70)return l<0.4?(hh<55?'Brown':'Green'):'Yellow';
+  if(hh<170)return'Green';
+  if(hh<260)return'Blue';
+  if(hh<300)return'Purple';
+  return l<0.4?'Purple':'Pink';
+}
+function makeColor(row){
+  if(!row||row.length<4)return null;
+  var b=row[0],code=String(row[1]),name=String(row[2]),hex=String(row[3]).toUpperCase();
+  if(!BRANDS[b]||!/^[0-9A-F]{6}$/.test(hex))return null;
+  var r=parseInt(hex.slice(0,2),16),g=parseInt(hex.slice(2,4),16),bl=parseInt(hex.slice(4,6),16),key=keyOf(b,code);
+  return{b:b,code:code,name:name,hex:hex,r:r,g:g,bl:bl,key:key,alias:key.replace(/-/g,''),fam:famOf(r,g,bl),lum:lumOf(r,g,bl),s:(name+' '+code+' '+code.replace(/[\s-]/g,'')).toLowerCase()};
+}
+function orderUrl(c){
+  if(c.b==='sw')return'https://www.sherwin-williams.com/sherwinwilliams/SW'+c.code.replace(/\D/g,'')+'-'+slug(c.name);
+  if(c.b==='bm')return'https://www.benjaminmoore.com/en-us/paint-colors/color/'+encodeURIComponent(c.code)+'/'+slug(c.name);
+  return'https://www.homedepot.com/s/'+encodeURIComponent(c.code+' '+c.name);
+}
+function newId(){
+  var a='abcdefghjkmnpqrstuvwxyz23456789',out='',buf=new Uint8Array(6),i;
+  try{crypto.getRandomValues(buf);}catch(e){for(i=0;i<6;i++)buf[i]=Math.floor(Math.random()*256);}
+  for(i=0;i<6;i++)out+=a[buf[i]%a.length];return out;
+}
+function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function fmtDate(s){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');if(!m)return'Not recorded';
+  return['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2]-1]+' '+(+m[3])+', '+m[1];}
+
+/*CODEC-START  Tag details packed into a link name that uses only a-z, 0-9 and single hyphens. */
+var PUNCT=['.',',',"'",'&','/','-','#',':'];
+function tidy(s,n){return String(s==null?'':s).replace(/\s+/g,' ').trim().slice(0,n).trim();}
+function encText(s){
+  var out='';
+  Array.from(s).forEach(function(ch){
+    var p;
+    if(ch===' ')out+='-';
+    else if(ch==='q')out+='qq';
+    else if(/^[a-z0-9]$/.test(ch))out+=ch;
+    else if(ch==='Q')out+='q0';
+    else if(/^[A-Z]$/.test(ch))out+='q'+ch.toLowerCase();
+    else if((p=PUNCT.indexOf(ch))>=0)out+='q'+(p+1);
+    else out+='q-'+ch.codePointAt(0).toString(16)+'q';
+  });
+  return out;
+}
+function decFields(s){
+  var fields=[''],i=0,ch,n,j,cp;
+  function add(t){fields[fields.length-1]+=t;}
+  while(i<s.length){
+    ch=s[i++];
+    if(ch==='-'){add(' ');continue;}
+    if(ch!=='q'){add(ch);continue;}
+    n=s[i++];
+    if(n===undefined)break;
+    if(n==='q')add('q');
+    else if(n==='0')add('Q');
+    else if(n==='9')fields.push('');
+    else if(n>='1'&&n<='8')add(PUNCT[+n-1]);
+    else if(n==='-'){j=s.indexOf('q',i);if(j<0)break;cp=parseInt(s.slice(i,j),16);i=j+1;
+      if(cp>31&&cp<=0x10FFFF&&!(cp>=0xD800&&cp<=0xDFFF))add(String.fromCodePoint(cp));}
+    else if(n>='a'&&n<='z')add(n.toUpperCase());
+  }
+  return fields;
+}
+function dayNum(date){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date||'');if(!m)return-1;
+  var n=Math.round((Date.UTC(+m[1],+m[2]-1,+m[3])-Date.UTC(2020,0,1))/864e5);return n>=0&&n<46655?n:-1;}
+function dayStr(n){var d=new Date(Date.UTC(2020,0,1)+n*864e5);return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0');}
+function idx36(list,v){var i=list.indexOf(v);return i>=0&&i<35?i.toString(36):'z';}
+function packTag(tag,alias,products,max){
+  var dn=dayNum(tag.date),pi=-1,prod=tidy(tag.product,32),i;
+  for(i=0;i<products.length;i++)if(products[i].toLowerCase()===prod.toLowerCase())pi=i;
+  var head='p-'+tag.id+'-'+alias+'-'+idx36(SURFACES,tag.surface)+idx36(SHEENS,tag.sheen)+(dn<0?'zzz':('00'+dn.toString(36)).slice(-3))+(pi>=0?pi.toString(36):'z');
+  var room=tidy(tag.room,40);
+  function join(f){return f.map(encText).join('q9');}
+  while(room.length>3&&(head+encText(room)).length>max)room=tidy(room.slice(0,-1),40);
+  var f=[room],f2=f.concat([pi>=0?'':prod]),f3;
+  if((head+join(f2)).length<=max){f=f2;f3=f.concat([tidy(tag.job,40)]);if((head+join(f3)).length<=max)f=f3;}
+  while(f.length>1&&!f[f.length-1])f.pop();
+  return head+join(f);
+}
+function unpackTag(name){
+  var m=/^p-([a-z0-9]{6})-([a-z0-9]{3,16})-([a-z0-9]{6})([a-z0-9-]{0,400})$/.exec(name||'');
+  if(!m)return null;
+  var alias=m[2],pre=m[3],f=decFields(m[4]),b=alias.slice(0,3)==='ppg'?'ppg':alias.slice(0,2),dn=parseInt(pre.slice(2,5),36),pi=parseInt(pre[5],36);
+  var prods=BRANDS[b]?BRANDS[b].products:[];
+  return{id:m[1],alias:alias,surface:SURFACES[parseInt(pre[0],36)]||'',sheen:SHEENS[parseInt(pre[1],36)]||'',
+    date:pre.slice(2,5)==='zzz'||isNaN(dn)?'':dayStr(dn),room:tidy(f[0],60),product:prods[pi]||tidy(f[1],40),job:tidy(f[2],60),notes:'',fromLink:true};
+}
+/*CODEC-END*/
+
+var mqWide=window.matchMedia('(min-width:1000px)');
+var state={tab:'colors',phoneMode:'draft',brand:'all',fam:'starter',q:'',shown:PAGE,colors:[],byKey:new Map(),byAlias:new Map(),starterKeys:new Set(),
+  libReady:false,libFull:false,selected:null,productTouched:false,draftId:newId(),
+  draft:{job:'Maple Court Apartments',room:'Unit 204 Living room',surface:'Walls',product:BRANDS.sw.products[0],sheen:'Eggshell',date:today(),notes:''},
+  local:[],remote:[],dbState:'loading',activeId:EXAMPLES[0].id,activeKeyHint:'',linkTag:null,guest:false,orderOpen:false,order:{size:'1 gallon',qty:1},touch:false,lastHash:''};
+
+function aliasOf(tag){var c=state.byKey.get(tag.key);return c?c.alias:(tag.alias||String(tag.key||'').replace(/-/g,''));}
+function tagHash(t){var c=state.byKey.get(t.key);return packTag(t,aliasOf(t),c?BRANDS[c.b].products:[],MAX_HASH);}
+function tagUrl(t){returnPAGE_URL+'#'+tagHash(t);}
+function loadColors(rows){
+  var list=[],map=new Map(),al=new Map();
+  rows.forEach(function(r){var c=makeColor(r);if(c&&!map.has(c.key)){map.set(c.key,c);if(!al.has(c.alias))al.set(c.alias,c);list.push(c);}});
+  state.colors=list;state.byKey=map;state.byAlias=al;
+  if(state.selected)state.selected=map.get(state.selected.key)||state.selected;
+}
+function userTags(){
+  var seen={},out=[];
+  state.remote.concat(state.local).forEach(function(t){if(!seen[t.id]){seen[t.id]=1;out.push(t);}});
+  out.sort(function(a,b){return(b.created||0)-(a.created||0);});
+  return out;
+}
+function findTag(id){var all=userTags().concat(EXAMPLES),i;for(i=0;i<all.length;i++)if(all[i].id===id)return all[i];return null;}
+function activeTag(){
+  var t=findTag(state.activeId),L=state.linkTag,c,o,k;if(t)return t;
+  if(L&&L.id===state.activeId){c=state.byAlias.get(L.alias);o={};for(k in L)o[k]=L[k];o.key=c?c.key:'';return o;}
+  if(state.activeKeyHint)return{id:state.activeId,key:state.activeKeyHint,missing:true};
+  return EXAMPLES[0];
+}
+function draftTag(){var d=state.draft;return{id:state.draftId,key:state.selected?state.selected.key:'sw-7008',job:d.job,room:d.room,surface:d.surface,product:d.product,sheen:d.sheen,date:d.date,notes:d.notes,draft:true};}
+function phoneTag(){return state.phoneMode==='draft'?draftTag():activeTag();}
+function clip(v,n){return typeof v==='string'?v.slice(0,n):'';}
+function cleanTag(id,d){
+  if(!d||typeof d!=='object'||!/^[a-z0-9]{6}$/.test(id)||typeof d.key!=='string'||!/^[a-z0-9-]{3,40}$/.test(d.key))return null;
+  return{id:id,key:d.key,job:clip(d.job,80),room:clip(d.room,80),surface:clip(d.surface,40),product:clip(d.product,80),sheen:clip(d.sheen,40),
+    date:/^\d{4}-\d{2}-\d{2}$/.test(d.date||'')?d.date:'',notes:clip(d.notes,120),created:typeof d.created==='number'?d.created:0};
+}
+function effTab(){return(state.tab==='scan'&&mqWide.matches)?'saved':state.tab;}
+function setHash(name){state.lastHash=name;try{if(location.hash.replace(/^#/,'')!==name)location.hash=name;}catch(e){}}
+
+/* ---------- colors view ---------- */
+function filtered(){
+  var q=state.q.trim().toLowerCase(),qn=q.replace(/[\s-]/g,'');
+  return state.colors.filter(function(c){
+    if(state.brand!=='all'&&c.b!==state.brand)return false;
+    if(state.fam==='starter'){if(!state.starterKeys.has(c.key))return false;}
+    else if(state.fam!=='all'&&c.fam!==state.fam)return false;
+    if(q&&!(c.s.indexOf(q)>=0||(qn&&c.s.indexOf(qn)>=0)))return false;
+    return true;
+  });
+}
+function renderFilters(){
+  var counts={all:state.colors.length,sw:0,bm:0,ppg:0};
+  state.colors.forEach(function(c){counts[c.b]++;});
+  var seg=$('brandseg');seg.textContent='';
+  [['all','All makers'],['sw','Sherwin-Williams'],['bm','Benjamin Moore'],['ppg','PPG']].forEach(function(p){
+    seg.append(h('button',{type:'button','data-brand':p[0],'aria-pressed':state.brand===p[0]?'true':'false'},p[1],h('small',{text:fmt(counts[p[0]])})));
+  });
+  var ch=$('famchips');ch.textContent='';
+  [['starter','Starter set'],['all','All colors']].concat(FAMS.map(function(f){return[f,f];})).forEach(function(p){
+    ch.append(h('button',{type:'button','data-fam':p[0],'aria-pressed':state.fam===p[0]?'true':'false',text:p[1]}));
+  });
+}
+function swatch(c){
+  return h('button',{type:'button',class:'sw','data-key':c.key,'aria-pressed':state.selected&&state.selected.key===c.key?'true':'false',title:BRANDS[c.b].name+' '+c.code+' '+c.name},
+    h('i',{style:'background:#'+c.hex}),h('b',{text:c.name}),h('span',{text:c.code}));
+}
+function renderGrid(){
+  var list=filtered(),grid=$('grid'),frag=document.createDocumentFragment();
+  grid.textContent='';
+  list.slice(0,state.shown).forEach(function(c){frag.append(swatch(c));});
+  grid.append(frag);
+  $('more').hidden=list.length<=state.shown;
+  $('count').textContent=list.length?(fmt(list.length)+(list.length===1?' color':' colors')+(list.length>state.shown?', showing the first '+fmt(state.shown):'')):
+    (state.libReady?'No colors match. Try a shorter name or only the number.':'Loading colors');
+}
+function pickedInto(el,withActs){
+  var c=state.selected;el.textContent='';if(!c)return;
+  el.append(h('span',{class:'chip',style:'background:#'+c.hex}),
+    h('span',{class:'who'},h('strong',{text:c.name}),h('span',{text:BRANDS[c.b].name+' '+c.code}),h('span',{text:'#'+c.hex+'  RGB '+c.r+' '+c.g+' '+c.bl+'  approximate'})));
+  el.append(h('span',{class:'acts'},withActs?h('button',{type:'button',class:'btn primary','data-go':'new-tag',text:'Tag a surface with this color'}):
+    h('button',{type:'button',class:'btn','data-go':'colors',text:'Change color'})));
+}
+function renderPicked(){
+  pickedInto($('picked'),true);pickedInto($('picked2'),false);
+  var c=state.selected,bar=$('selbar');bar.textContent='';if(!c)return;
+  bar.append(h('i',{style:'background:#'+c.hex}),h('span',{class:'who'},h('b',{text:c.name}),h('span',{style:'white-space:nowrap',text:c.code})),
+    h('button',{type:'button',class:'btn primary','data-go':'new-tag',text:'Tag this color'}));
+}
+function select(key){
+  var c=state.byKey.get(key);if(!c)return;
+  var changedBrand=!state.selected||state.selected.b!==c.b;
+  state.selected=c;state.phoneMode='draft';state.orderOpen=false;state.touch=false;
+  if(changedBrand){fillProducts();if(!state.productTouched){state.draft.product=BRANDS[c.b].products[0];$('f-product').value=state.draft.product;}}
+  Array.prototype.forEach.call($('grid').querySelectorAll('.sw'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-key')===key?'true':'false');});
+  renderPicked();drawStickers();renderPhone();
+}
+
+/* ---------- tag form ---------- */
+function fillProducts(){
+  var dl=$('productlist');dl.textContent='';
+  var b=state.selected?state.selected.b:'sw';
+  BRANDS[b].products.forEach(function(p){dl.append(h('option',{value:p}));});
+}
+function initForm(){
+  SURFACES.forEach(function(s){$('f-surface').append(h('option',{value:s,text:s}));});
+  SHEENS.forEach(function(s){$('f-sheen').append(h('option',{value:s,text:s}));});
+  var d=state.draft;
+  $('f-job').value=d.job;$('f-room').value=d.room;$('f-surface').value=d.surface;$('f-sheen').value=d.sheen;$('f-product').value=d.product;$('f-date').value=d.date;$('f-notes').value=d.notes;
+  fillProducts();
+  var map={'f-job':'job','f-room':'room','f-surface':'surface','f-sheen':'sheen','f-product':'product','f-date':'date','f-notes':'notes'},raf=0;
+  Object.keys(map).forEach(function(id){
+    function on(){state.draft[map[id]]=$(id).value;if(id==='f-product')state.productTouched=true;state.phoneMode='draft';$('formerr').hidden=true;
+      if(!raf)raf=requestAnimationFrame(function(){raf=0;drawStickers();renderPhone();});}
+    $(id).addEventListener('input',on);$(id).addEventListener('change',on);
+  });
+  $('tagform').addEventListener('submit',saveTag);
+}
+function saveTag(e){
+  e.preventDefault();
+  var d=state.draft,room=d.room.trim();
+  if(!state.selected){return;}
+  if(!room){var er=$('formerr');er.textContent='Add the room or area so the tag can be found later.';er.hidden=false;$('f-room').focus();return;}
+  var tag={id:state.draftId,key:state.selected.key,job:d.job.trim(),room:room,surface:d.surface,product:d.product.trim(),sheen:d.sheen,date:d.date,notes:d.notes.trim(),created:Date.now()};
+  state.local.unshift(tag);persistLocal();
+  state.activeId=tag.id;state.activeKeyHint=tag.key;state.draftId=newId();state.phoneMode='tag';state.tab='saved';state.orderOpen=false;state.touch=false;
+  setHash(tagHash(tag));renderAll();writeDb(tag);
+  try{window.scrollTo(0,0);}catch(err){}
+}
+
+/* ---------- storage: each viewer's tags are private to them ---------- */
+var mine=null,dlApi=null,canWrite=true;
+function persistLocal(){try{localStorage.setItem('painttag.tags.v1',JSON.stringify(state.local));}catch(e){}}
+function readLocal(){try{var a=JSON.parse(localStorage.getItem('painttag.tags.v1')||'[]');if(Array.isArray(a))state.local=a.map(function(t){return t&&cleanTag(t.id,t);}).filter(Boolean);}catch(e){}}
+function tagBody(t){return{key:t.key,job:t.job,room:t.room,surface:t.surface,product:t.product,sheen:t.sheen,date:t.date,notes:t.notes,created:t.created};}
+function writeFailed(){canWrite=false;state.dbState='local';renderSaved();}
+function writeDb(tag){
+  if(!mine||!canWrite)return;
+  try{mine.doc(tag.id).set(tagBody(tag)).catch(writeFailed);}catch(e){writeFailed();}
+}
+function removeTag(id){
+  state.local=state.local.filter(function(t){return t.id!==id;});persistLocal();
+  state.remote=state.remote.filter(function(t){return t.id!==id;});
+  if(mine&&canWrite){try{mine.doc(id).delete().catch(function(){});}catch(e){}}
+  if(state.activeId===id){state.activeId=EXAMPLES[0].id;state.activeKeyHint='';state.linkTag=null;setHash('saved');}
+  renderAll();
+}
+function storeOff(){state.dbState='local';renderSaved();renderPhone();}
+function initStore(){
+  readLocal();
+  if(!window.claude||typeof window.claude.use!=='function'){state.dbState='local';$('dl').hidden=false;return;}
+  window.claude.use('downloads').then(function(ns){dlApi=ns||null;$('dl').hidden=!dlApi;}).catch(function(){});
+  Promise.all([window.claude.use('db'),window.claude.use('user')]).then(function(r){
+    var db=r[0],user=r[1];
+    if(!db||!user||typeof user.id!=='function'){storeOff();return null;}
+    return Promise.resolve(user.id()).then(function(uid){
+      if(!uid||typeof uid!=='string'){storeOff();return;}
+      try{mine=db.collection('data/users/'+uid);}catch(e){mine=null;storeOff();return;}
+      var timer=setTimeout(function(){if(state.dbState==='loading'){state.dbState='slow';renderSaved();}},10000);
+      mine.onSnapshot(function(snap){
+        if(!snap.metadata||!snap.metadata.fromCache)clearTimeout(timer);
+        state.remote=snap.docs.map(function(d){return cleanTag(d.id,d.data());}).filter(Boolean);
+        if(state.dbState!=='local')state.dbState='ready';
+        renderSaved();drawStickers();renderPhone();
+      },function(){clearTimeout(timer);mine=null;storeOff();});
+    });
+  }).catch(storeOff);
+}
+
+/* ---------- sticker ---------- */
+function fit(ctx,text,maxw){
+  text=String(text||'');if(ctx.measureText(text).width<=maxw)return text;
+  while(text.length>1&&ctx.measureText(text+'…').width>maxw)text=text.slice(0,-1);
+  return text.replace(/\s+$/,'')+'…';
+}
+function wrapText(ctx,text,maxw,maxLines){
+  var words=String(text||'').split(/\s+/).filter(Boolean),lines=[],cur='';
+  words.forEach(function(w){var t=cur?cur+' '+w:w;if(ctx.measureText(t).width<=maxw||!cur)cur=t;else{lines.push(cur);cur=w;}});
+  if(cur)lines.push(cur);
+  if(lines.length>maxLines){
+    var last=lines[maxLines-1];lines=lines.slice(0,maxLines);
+    while(last.length>1&&ctx.measureText(last+'…').width>maxw)last=last.slice(0,-1);
+    lines[maxLines-1]=last.replace(/\s+$/,'')+'…';
+  }
+  return lines.map(function(l){return fit(ctx,l,maxw);});
+}
+function drawSticker(cv,tag){
+  if(!cv||!cv.getContext)return;
+  var ctx=cv.getContext('2d'),W=900,H=600,col=state.byKey.get(tag.key);
+  var DISP='"Barlow Condensed","Arial Narrow",Arial,sans-serif',BODY='"IBM Plex Sans","Segoe UI",Arial,sans-serif',MONO='"IBM Plex Mono",Menlo,Consolas,monospace';
+  ctx.textAlign='left';ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#FFFFFF';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=col?'#'+col.hex:'#DDDDDD';ctx.fillRect(0,0,W,116);
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.fillRect(0,116,W,2);
+  ctx.fillStyle=col&&col.lum<0.45?'#FFFFFF':'#111111';
+  ctx.font='500 28px '+MONO;ctx.fillText(fit(ctx,col?BRANDS[col.b].name+'  '+col.code:'Color not in library',W-72),36,44);
+  ctx.font='700 58px '+DISP;ctx.fillText(fit(ctx,(col?col.name:'Unknown color').toUpperCase(),W-72),36,100);
+  var x0=24,y0=130,S=420,drawn=false;
+  try{
+    if(typeof qrcode==='function'){
+      var q=qrcode(0,'M');q.addData(tagUrl(tag));q.make();
+      var n=q.getModuleCount(),quiet=3,cell=Math.floor(S/(n+quiet*2)),off=Math.floor((S-cell*n)/2),r,c;
+      ctx.fillStyle='#FFFFFF';ctx.fillRect(x0,y0,S,S);ctx.fillStyle='#000000';
+      for(r=0;r<n;r++)for(c=0;c<n;c++)if(q.isDark(r,c))ctx.fillRect(x0+off+c*cell,y0+off+r*cell,cell,cell);
+      drawn=true;
+    }
+  }catch(e){}
+  if(!drawn){ctx.strokeStyle='#999';ctx.lineWidth=2;ctx.strokeRect(x0+13,y0+13,S-26,S-26);ctx.fillStyle='#666';ctx.font='500 26px '+MONO;ctx.fillText('QR unavailable',x0+104,y0+S/2);}
+  var x=462,y=172,maxw=W-x-30;
+  function field(label,value,lines){
+    ctx.fillStyle='#666666';ctx.font='600 24px '+DISP;ctx.fillText(label.toUpperCase(),x,y);y+=36;
+    ctx.fillStyle='#111111';ctx.font='500 31px '+BODY;
+    var ls=wrapText(ctx,value||'Not recorded',maxw,lines);ls.forEach(function(l){ctx.fillText(l,x,y);y+=40;});y+=12;
+  }
+  if(tag.missing){field('Tag','Details not available',2);}
+  else{field('Room',tag.room,2);field('Surface and sheen',[tag.surface,tag.sheen].filter(Boolean).join(', '),1);field('Product',tag.product,1);field('Painted',fmtDate(tag.date),1);}
+  ctx.fillStyle='#111111';ctx.font='700 30px '+DISP;ctx.fillText('SCAN FOR COLOR AND REORDER',36,576);
+  ctx.textAlign='right';ctx.fillStyle='#666666';ctx.font='500 22px '+MONO;ctx.fillText('TAG '+String(tag.id).toUpperCase(),W-30,576);ctx.textAlign='left';
+}
+function drawStickers(){drawSticker($('draftSticker'),draftTag());drawSticker($('activeSticker'),activeTag());}
+
+/* ---------- saved view ---------- */
+function renderSaved(){
+  var t=activeTag();
+  $('activeTitle').textContent='Sticker for '+(t.room||'this tag');
+  $('tagurl').textContent=tagUrl(t);
+  var notes={loading:'Checking for tags you saved earlier.',
+    ready:'Tags you save are kept with your account for this page, so they follow you to your other devices. People you share the page with see only their own tags.',
+    slow:'Your saved tags cannot be reached yet. Tags you add now are kept on this device.',
+    local:'Tags you add are kept on this device. The QR on each sticker still works for anyone who can open this page.'};
+  $('dbnote').textContent=notes[state.dbState]||notes.local;
+  var ul=$('taglist');ul.textContent='';
+  userTags().concat(EXAMPLES).forEach(function(tg){
+    var c=state.byKey.get(tg.key);
+    ul.append(h('li',null,
+      h('button',{type:'button',class:'tagrow'+(tg.id===t.id?' on':''),'data-id':tg.id},
+        h('i',{style:'background:'+(c?'#'+c.hex:'#DDD')}),
+        h('span',{class:'tr'},h('b',{text:tg.room||'Unnamed area'}),h('span',{text:c?BRANDS[c.b].name+' '+c.code+' '+c.name:'Color loading'}),
+          h('span',{text:[tg.job,tg.surface,tg.sheen].filter(Boolean).join(', ')})),
+        tg.example?h('span',{class:'pill',text:'Example'}):null),
+      tg.example?null:h('button',{type:'button',class:'linkbtn','data-del':tg.id,'aria-label':'Remove tag '+(tg.room||tg.id),text:'Remove'})));
+  });
+}
+
+/* ---------- phone ---------- */
+function renderPhone(){
+  var scr=$('screen'),tag=phoneTag(),col=state.byKey.get(tag.key),draft=state.phoneMode==='draft';
+  scr.textContent='';
+  scr.append(h('div',{class:'ph-top'},h('span',{text:draft?'Draft preview':'Scanned tag'}),h('span',{class:'mono',text:'TAG '+String(tag.id).toUpperCase()})));
+  if(!col){scr.append(h('div',{class:'ph-body'},h('p',{class:'ph-note',text:state.libReady?'This color is not in the sample library.':'Loading the color for this tag.'})));return;}
+  var B=BRANDS[col.b];
+  scr.append(h('div',{class:'ph-hero',style:'background:#'+col.hex+';color:'+(col.lum<0.45?'#FFFFFF':'#111111')},
+    h('span',{class:'b',text:B.name}),h('span',{class:'n',text:col.name}),h('span',{class:'c',text:col.code})));
+  var body=h('div',{class:'ph-body'});scr.append(body);
+  if(tag.missing){
+    body.append(h('p',{class:'ph-note',text:'This is an older tag link that carries only the color, so the room details are not shown.'}));
+  }else{
+    var dl=h('dl',{class:'spec'});
+    [['Job',tag.job],['Room',tag.room],['Surface',tag.surface],['Product',tag.product],['Sheen',tag.sheen],['Painted',tag.date?fmtDate(tag.date):''],['Notes',tag.notes]].forEach(function(p){
+      if(p[1])dl.append(h('dt',{text:p[0]}),h('dd',{text:p[1]}));});
+    dl.append(h('dt',{text:'Screen'}),h('dd',{class:'mono',text:'#'+col.hex+', approximate'}));
+    body.append(dl);
+  }
+  body.append(h('button',{type:'button',class:'btn primary',id:'orderbtn','aria-expanded':state.orderOpen?'true':'false','aria-controls':'orderpanel',text:state.orderOpen?'Hide order':'Order this paint',
+    onclick:function(){state.orderOpen=!state.orderOpen;renderPhone();}}));
+  if(state.orderOpen){
+    var size=h('select',{id:'osize'},['1 gallon','5 gallons','1 quart'].map(function(s){return h('option',{value:s,text:s});}));size.value=state.order.size;
+    size.addEventListener('change',function(){state.order.size=size.value;});
+    var qty=h('input',{id:'oqty',type:'number',min:'1',max:'99',step:'1',inputmode:'numeric'});qty.value=state.order.qty;
+    qty.addEventListener('change',function(){var v=Math.max(1,Math.min(99,parseInt(qty.value,10)||1));state.order.qty=v;qty.value=v;});
+    body.append(h('div',{class:'order',id:'orderpanel'},
+      h('div',null,h('b',{text:col.code+' '+col.name}),h('div',{class:'ph-foot',text:[tag.product||'Product not recorded',tag.sheen].filter(Boolean).join(', ')})),
+      h('div',{class:'og'},h('label',null,h('span',{class:'lbl',text:'Size'}),size),h('label',null,h('span',{class:'lbl',text:'Quantity'}),qty)),
+      h('div',{class:'acct'},h('span',{text:B.account}),h('span',{class:'pill',text:'Not linked in prototype'})),
+      h('a',{class:'btn primary',href:orderUrl(col),target:'_blank',rel:'noopener noreferrer',text:B.cta}),
+      h('p',{class:'ph-foot',text:B.where})));
+  }
+  body.append(h('button',{type:'button',class:'btn',text:'Request a touch up',onclick:function(){state.touch=true;renderPhone();}}));
+  if(state.touch)body.append(h('p',{class:'ph-note',text:'Prototype only, nothing was sent. In the live app this would send the tag details to your office as a new request.'}));
+  body.append(h('p',{class:'ph-foot',text:'Painted by Your Painting Company. Screen color is approximate, so confirm against the fan deck or the can label.'}));
+}
+
+/* ---------- shell ---------- */
+function renderTabs(){
+  var t=effTab();$('app').setAttribute('data-tab',t);
+  if(state.guest)document.body.setAttribute('data-guest','1');else document.body.removeAttribute('data-guest');
+  Array.prototype.forEach.call($('steps').querySelectorAll('button'),function(b){b.setAttribute('aria-current',b.getAttribute('data-tab')===t?'true':'false');});
+}
+function renderAll(){renderTabs();renderFilters();renderGrid();renderPicked();drawStickers();renderSaved();renderPhone();}
+function setTab(tab){
+  state.tab=tab;state.guest=false;
+  if(tab==='colors'||tab==='new-tag')state.phoneMode='draft';
+  if(tab==='saved')state.phoneMode='tag';
+  if(tab==='colors'||tab==='new-tag')setHash(tab);
+  else if(state.phoneMode==='tag')setHash(tagHash(activeTag()));
+  renderTabs();drawStickers();renderSaved();renderPhone();
+  try{window.scrollTo(0,0);}catch(e){}
+}
+function route(first){
+  var hsh=(location.hash||'').replace(/^#/,''),L=unpackTag(hsh),m=/^t-([a-z0-9]{6})-([a-z0-9-]{3,40})$/.exec(hsh);
+  if(L){state.activeId=L.id;state.linkTag=L;state.activeKeyHint='';state.tab='scan';state.phoneMode='tag';if(first)state.guest=true;}
+  else if(m){state.activeId=m[1];state.activeKeyHint=m[2];state.linkTag=null;state.tab='scan';state.phoneMode='tag';if(first)state.guest=true;}
+  else if(hsh==='colors'||hsh==='new-tag'){state.tab=hsh;state.phoneMode='draft';}
+  else if(hsh==='saved'){state.tab='saved';state.phoneMode='tag';}
+}
+function note(msg){$('actnote').textContent=msg;}
+
+document.addEventListener('click',function(e){
+  var el=e.target.closest&&e.target.closest('[data-go],[data-tab],[data-brand],[data-fam],.sw,[data-id],[data-del]');
+  if(!el)return;
+  if(el.hasAttribute('data-go')){setTab(el.getAttribute('data-go'));}
+  else if(el.hasAttribute('data-tab')&&el.parentNode===$('steps')){setTab(el.getAttribute('data-tab'));}
+  else if(el.hasAttribute('data-brand')){state.brand=el.getAttribute('data-brand');state.shown=PAGE;renderFilters();renderGrid();}
+  else if(el.hasAttribute('data-fam')){state.fam=el.getAttribute('data-fam');state.shown=PAGE;renderFilters();renderGrid();}
+  else if(el.classList.contains('sw')){select(el.getAttribute('data-key'));}
+  else if(el.hasAttribute('data-del')){removeTag(el.getAttribute('data-del'));}
+  else if(el.hasAttribute('data-id')){
+    var t=findTag(el.getAttribute('data-id'));if(!t)return;
+    state.activeId=t.id;state.activeKeyHint=t.key;state.phoneMode='tag';state.orderOpen=false;state.touch=false;note('');
+    setHash(tagHash(t));drawStickers();renderSaved();renderPhone();
+    try{window.scrollTo(0,0);}catch(err){}
+  }
+});
+var qTimer=0;
+$('q').addEventListener('input',function(){
+  clearTimeout(qTimer);var v=this.value;
+  qTimer=setTimeout(function(){state.q=v;if(v.trim()&&state.fam==='starter')state.fam='all';state.shown=PAGE;renderFilters();renderGrid();},120);
+});
+$('more').addEventListener('click',function(){state.shown+=PAGE*2;renderGrid();});
+$('exitguest').addEventListener('click',function(){setTab('colors');});
+$('copy').addEventListener('click',function(){
+  var url=tagUrl(activeTag());
+  try{navigator.clipboard.writeText(url).then(function(){note('Link copied.');},function(){note('Copying is blocked here. Select the link below and copy it.');});}
+  catch(e){note('Copying is blocked here. Select the link below and copy it.');}
+});
+$('dl').addEventListener('click',function(){
+  var t=activeTag(),bytes;
+  try{var bin=atob($('activeSticker').toDataURL('image/png').split(',')[1]),i;bytes=new Uint8Array(bin.length);for(i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);}
+  catch(e){note('The sticker image could not be created.');return;}
+  var name=('Paint Tag '+(t.room||'')+' '+(t.surface||'')).replace(/[^A-Za-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim()+'.png';
+  if(!dlApi){
+    var download=document.createElement('a');
+    download.href=$('activeSticker').toDataURL('image/png');
+    download.download=name;
+    download.click();
+    note('Sticker downloaded.');
+    return;
+  }
+  dlApi.save({filename:name,data:bytes}).then(function(){note('Sticker saved.');},function(err){
+    var c=err&&err.code;note(c==='declined'?'Download cancelled.':c==='host_unavailable'?'This app cannot save files. Open the page in a browser to save the sticker.':'The sticker could not be saved here.');});
+});
+window.addEventListener('hashchange',function(){
+  var cur=(location.hash||'').replace(/^#/,'');if(cur===state.lastHash)return;
+  state.lastHash=cur;route(false);renderAll();
+});
+if(mqWide.addEventListener)mqWide.addEventListener('change',renderTabs);
+
+/* ---------- start ---------- */
+STARTER.forEach(function(r){state.starterKeys.add(keyOf(r[0],r[1]));});
+loadColors(STARTER);
+state.selected=state.byKey.get('sw-7008')||state.colors[0];
+initForm();route(true);initStore();renderAll();
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(drawStickers);
+fetch('colors.json').then(function(r){if(!r.ok)throw new Error('load');return r.json();}).then(function(rows){
+  if(!Array.isArray(rows)||rows.length<STARTER.length)throw new Error('shape');
+  loadColors(rows);state.libReady=true;state.libFull=true;
+  $('libnote').textContent='Sample library of '+fmt(state.colors.length)+' colors, built from public color lists dated 2020 to 2022, so recent colors are missing. Screen colors are approximate. The live app would load each maker’s current official list.';
+  renderAll();
+}).catch(function(){
+  state.libReady=true;state.libFull=false;
+  $('libnote').textContent='The full color library did not load, so only the 32 color starter set is shown. Reload the page to try again.';
+  renderAll();
+});
+})();
+</script>
+</body>
+</html>
