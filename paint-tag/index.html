@@ -980,7 +980,11 @@ function ixReport(s,order){
   doc.append(h('div',{class:'ix-total'},h('span',{text:'Work order total (USD)'}),h('strong',{text:ixMoney.format(order.total/100)})));
   if(order.nextTag)doc.append(nextTurnTag(order.nextTag));
   ixBody.append(doc,h('p',{class:'fine ix-no-print',text:'Work order and measurements saved in this browser. Share a copy with Print / Save PDF.'}),
-    h('div',{class:'ix-actions ix-no-print'},ixButton('Print / Save PDF',()=>window.print(),true),ixButton('Start next turn',()=>ixEditor(s))));
+    h('div',{class:'ix-actions ix-no-print'},ixButton('Manage work order',()=>{
+      const summary=[order.spec.job,order.spec.room,order.spec.surface,order.spec.paint,...order.lines.map(l=>l.name+' · '+l.action+' · '+l.area+' sq ft · '+l.condition+' · '+(l.notes||'')+' · '+ixMoney.format(l.cents/100)),'Total '+ixMoney.format(order.total/100)].filter(Boolean).join('\n');
+      try{localStorage.setItem('paint-scope:'+order.number,summary);location.href='workflow.html?order='+encodeURIComponent(order.number);}
+      catch(e){ixMsg('Browser storage is unavailable. Enable it and try again.');}
+    },true),ixButton('Print / Save PDF',()=>window.print()),ixButton('Start next turn',()=>ixEditor(s))));
   $('inspectionTitle').focus({preventScroll:true});window.scrollTo(0,0);
 }
 
