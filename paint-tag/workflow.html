@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manage work order · Paint Tag</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f6f5f0;color:#202620;font:16px/1.5 system-ui}main{max-width:640px;margin:3rem auto;padding:1.5rem;background:white;border:1px solid #d9ddd6;border-radius:14px}h1{margin:.25rem 0}h2{font-size:1.15rem}pre{white-space:pre-wrap;font:inherit}label,button,a,select,input,textarea{display:block;margin:.65rem 0}input,select,textarea{width:100%;padding:.6rem;font:inherit}button,.action{font:inherit;padding:.65rem 1rem;background:#223a33;color:white;border:0;border-radius:6px;cursor:pointer}a{color:#21483a}small{color:#52655d}img{max-width:100%}</style>
+<main><small>Paint Tag</small><h1>Manage work order</h1><div id="view"></div><p id="error" role="alert"></p></main>
+<script>
+'use strict';
+const view=document.querySelector('#view'),err=document.querySelector('#error');
+function el(tag,text,parent=view){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
+function input(label,type='text'){const wrap=el('label',label),n=el('input','',wrap);n.type=type;return n}
+function button(label,fn){el('button',label).onclick=()=>{try{fn()}catch(e){err.textContent=e.message}}}
+function need(v,m){if(!v)throw Error(m);return v}
+function pack(o){return btoa(Array.from(new TextEncoder().encode(JSON.stringify(o)),b=>String.fromCharCode(b)).join('')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')}
+function unpack(s){return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))))}
+const packet=location.hash?unpack(location.hash.slice(1)):null;
+const id=packet?.id||new URLSearchParams(location.search).get('order'),key='paint-flow:'+id;
+function read(){return JSON.parse(localStorage.getItem(key)||'null')}
+function save(s){localStorage.setItem(key,JSON.stringify(s))}
+function link(o){return location.href.split(/[?#]/)[0]+'#'+pack(o)}
+function delivery(to,subject,o,photo=false){const url=link(o);el('p',photo?'Send the completion link and attach your finished-work photo to the email.':'Send this link to '+to+'.');const a=el('a','Open email draft');a.href='mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(subject+' · '+id)+'&body='+encodeURIComponent(subject+'\n\n'+url);button('Copy link',()=>navigator.clipboard.writeText(url).then(()=>err.textContent='Link copied.').catch(()=>prompt('Copy this link',url))); }
+function start(title,scope){view.replaceChildren();err.textContent='';el('small',id);el('h2',title);const d=el('details','');el('summary','Scope and price',d);el('pre',scope,d)}
+function painter(p){start(p.stage==='scheduled'?'3 · Confirmed schedule':'2 · Respond to the work order',p.scope);el('p','Assigned to '+p.painter);
+function respond(action,detail){const reply={id,kind:'reply',token:p.token,action,detail};start('Send your response',p.scope);el('p',action+' · '+detail);delivery(p.manager,'Painter response',reply,action==='Complete')}
+if(p.stage==='scheduled'){el('p',p.time);button('Report work complete',()=>respond('Complete',p.time));return}
+el('p','Available times · '+p.slots.join(' / '));const times=el('select','');times.setAttribute('aria-label','Offered time');for(const slot of p.slots)el('option',slot,times);
+button('Accept work and selected time',()=>respond('Accept',times.value));const msg=input('Alternative date and time, question, or decline reason');for(const action of ['Propose another time','Ask a question','Decline'])button(action,()=>respond(action,need(msg.value.trim(),'Enter a message first.')))}
+function share(s){delivery(s.painter,s.stage==='scheduled'?'Painting appointment confirmed':'Painting work order',{id,kind:'offer',stage:s.stage,painter:s.painter,manager:s.manager,scope:s.scope,slots:s.slots,time:s.time,token:s.token})}
+function manager(){const scope=localStorage.getItem('paint-scope:'+id);need(scope,'Open this order in the browser where the manager generated it.');const s=read()||{scope,stage:'draft'};start('Work order workflow',scope);
+el('p',({'draft':'1 · Send to painter',waiting:'2 · Awaiting painter response',review:'3 · Manager action required',scheduled:'3 · Scheduled',complete:'4 · Review completed work',closed:'4 · Closed'})[s.stage]);
+if(s.painter)el('p','Painter · '+s.painter);if(s.time)el('p','Appointment · '+s.time);if(s.feedback)el('p',s.feedback);
+if(['draft','review','waiting'].includes(s.stage)){if(s.stage==='waiting')share(s);
+if(s.action==='Propose another time'&&s.stage==='review')button('Confirm proposed time',()=>{s.time=s.detail;s.stage='scheduled';s.token=crypto.randomUUID();save(s);manager()});
+const d=el('details','');d.open=s.stage!=='waiting';el('summary',s.stage==='draft'?'Assign work':'Revise or reassign',d);const before=view.children.length;
+const p=input('Painter email','email'),m=input('Manager reply email','email'),t=input('Available dates and times, including time zone (one per line)');const slots=document.createElement('textarea');t.replaceWith(slots);p.value=s.painter||'';m.value=s.manager||'';slots.value=(s.slots||[]).join('\n');
+button('Prepare painter invitation',()=>{need(p.value&&p.checkValidity()&&m.value&&m.checkValidity(),'Enter both email addresses.');const choices=slots.value.split('\n').map(x=>x.trim()).filter(Boolean);need(choices.length,'Enter at least one available appointment.');save({scope,stage:'waiting',painter:p.value,manager:m.value,slots:choices,token:crypto.randomUUID()});manager()});Array.from(view.children).slice(before).forEach(n=>d.append(n))}
+if(s.stage==='scheduled')share(s);
+if(s.stage==='complete'){const photo=input('Attach the completion photo received from the painter','file');photo.accept='image/jpeg,image/png,image/webp';button('Approve and close',()=>{const file=photo.files[0];need(file&&['image/jpeg','image/png','image/webp'].includes(file.type)&&file.size<2200000,'Select a JPG, PNG, or WebP photo smaller than 2.2 MB.');const reader=new FileReader();reader.onload=()=>{try{save({...s,stage:'closed',photo:reader.result});manager()}catch(e){err.textContent='Storage full. Try a smaller photo.'}};reader.readAsDataURL(file)})}
+if(s.photo){const img=el('img','');img.alt='Completed work';img.src=s.photo}
+const back=el('a','Return to Paint Tag');back.href='./#inspection';if(document.referrer.startsWith(location.origin+'/')&&!packet)back.onclick=e=>{e.preventDefault();history.back()}}
+function reply(p){const s=read();need(s&&s.token===p.token,'Open this response in the manager’s original browser. A replaced invitation is no longer active.');if(s.applied===location.hash){manager();return}need((s.stage==='waiting'&&['Accept','Propose another time','Ask a question','Decline'].includes(p.action))||(s.stage==='scheduled'&&p.action==='Complete'),'This response is no longer current.');need(typeof p.detail==='string'&&(p.action!=='Accept'||s.slots.includes(p.detail)),'Invalid appointment response.');start('Painter response',s.scope);el('p',p.action+' · '+p.detail);button('Apply response to order',()=>{s.action=p.action;s.detail=p.detail;s.feedback=p.action+' · '+p.detail;s.stage=p.action==='Accept'?'scheduled':p.action==='Complete'?'complete':'review';if(p.action==='Accept')s.time=p.detail;s.applied=location.hash;s.token=crypto.randomUUID();save(s);history.replaceState(null,'','?order='+encodeURIComponent(id));manager()})}
+try{if(packet?.kind==='offer')painter(packet);else if(packet?.kind==='reply')reply(packet);else manager()}catch(e){err.textContent=e.message}
+</script></html>
