@@ -37,7 +37,7 @@ p{margin:0}
 </style>
 <header class="top">
   <span class="brandmark">Paint Tag</span><span class="pill">Prototype</span>
-  <p>Pick the paint color, stick a QR tag in the room, and anyone who scans it sees the color and can reorder it.</p>
+  <p>Scan a paint tag to look up the finish, inspect the surface and price the work. <a href="#t-ex204w-sw-7008">Try the Unit 204 tag</a></p>
 </header>
 
 <style>
@@ -259,6 +259,39 @@ input[type="text"],input[type="search"],input[type="date"],input[type="number"],
     </aside>
   </div>
 </main>
+
+<dialog id="inspectionDialog" aria-labelledby="inspectionTitle">
+  <header class="ix-head"><div><p id="ixRoom"></p><h2 id="inspectionTitle">Surface inspection</h2></div><button id="ixClose" class="btn" type="button">Close</button></header>
+  <div id="ixMessage" role="status" aria-live="polite"></div>
+  <div id="ixBody"></div>
+</dialog>
+<style>
+#inspectionDialog{width:min(800px,calc(100% - 20px));max-height:92dvh;margin:auto;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);padding:0;box-shadow:0 16px 64px #0004}
+#inspectionDialog::backdrop{background:rgba(12,21,34,.62)}
+.ix-head,.ix-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ix-head{padding:18px 22px;background:var(--ink);color:var(--bg)}
+.ix-head .btn{color:inherit;border-color:currentColor}
+#ixRoom{font-size:13px}.ix-head h2{text-transform:none;letter-spacing:0;font-size:29px}
+#ixBody{padding:18px 22px 24px;display:grid;gap:16px}
+#ixMessage:not(:empty){padding:10px 22px;background:var(--raise);border-bottom:1px solid var(--line)}
+.ix-card,.ix-order-line{padding:15px;border:1px solid var(--line);border-radius:10px;background:var(--raise);display:grid;gap:11px;min-width:0}
+.ix-card+.ix-card,.ix-order-line+.ix-order-line{margin-top:10px}
+.ix-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:12px}
+.ix-field{display:grid;align-content:start;gap:4px;font-size:13px;font-weight:600;min-width:0}
+.ix-field input,.ix-field select,.ix-field textarea{font-weight:400}
+.ix-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ix-measure summary,#ixBody details>summary{cursor:pointer;color:var(--accent);font-weight:600;padding:5px 0}
+.ix-total{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:2px solid var(--ink);padding-top:12px}
+.ix-total strong{font:700 28px var(--display)}
+#ixBody .ix-order{display:grid;gap:13px;overflow-wrap:anywhere}
+.ix-handoff{display:flow-root;padding:12px;background:var(--raise);border:1px solid var(--line);border-radius:8px;break-inside:avoid}.ix-handoff canvas{float:left;margin-right:14px;max-width:45%;height:auto}.ix-handoff a{color:var(--accent)}
+.ix-photo{max-height:220px;max-width:100%;object-fit:contain}
+@media(max-width:520px){#ixBody,.ix-head{padding:14px}.ix-grid{grid-template-columns:1fr 1fr}.ix-actions .btn{flex:1 1 145px}.ix-head h2{font-size:24px}}
+@media print{body:has(#inspectionDialog[open])>*:not(#inspectionDialog){display:none!important}
+#inspectionDialog[open]{position:static;display:block;width:100%;max-height:none;overflow:visible;border:0;border-radius:0;box-shadow:none;color:#111;background:white}
+#inspectionDialog::backdrop,#inspectionDialog .ix-no-print,#ixMessage{display:none!important}
+.ix-head,.ix-order-line,#ixBody{color:#111;background:white}.ix-order-line{break-inside:avoid}.ix-head button{display:none}.ix-photo{max-height:160px}}
+</style>
 
 <script src="./qrcode.js"></script>
 <script>
@@ -656,6 +689,262 @@ function renderSaved(){
   });
 }
 
+/* Surface inspections. A room template and a priced order are committed together. */
+const ixDialog=$('inspectionDialog'), ixBody=$('ixBody');
+const conditionOptions=['Good','Light scuffs','Heavy scuffs','Chips or peeling','Patch or repair needed','Other'];
+const workOptions=['No work','Touch up','Repaint','Repair and repaint'];
+const ixMoney=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+let ixDbPromise, ixSession;
+function openInspectionDB(){
+  if(!ixDbPromise)ixDbPromise=new Promise((resolve,reject)=>{
+    const request=indexedDB.open('painttag.inspections',1);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      db.createObjectStore('rooms',{keyPath:'tagId'});
+      db.createObjectStore('orders',{keyPath:'id'}).createIndex('tagId','tagId');
+    };
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error);
+  }).catch(err=>{ixDbPromise=null;throw err;});
+  return ixDbPromise;
+}
+function asResult(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
+function ixUid(){return crypto.randomUUID();}
+function ixMsg(t){$('ixMessage').textContent=t;}
+function ixButton(label,click,primary=false){
+  return h('button',{type:'button',class:'btn'+(primary?' primary':''),text:label,onclick:click});
+}
+function ixField(label,control){return h('label',{class:'ix-field'},h('span',{text:label}),control);}
+function ixNumber(value,min,max,step='.01'){
+  const e=h('input',{type:'number',min,max,step,required:true,inputmode:'decimal'});e.value=value??'';return e;
+}
+function ixSelect(prompt,list){
+  return h('select',null,h('option',{value:'',text:prompt}),list.map(x=>h('option',{value:x,text:x})));
+}
+function ixQty(n){return Number(n.toFixed(2));}
+function newWall(name='',width='',height=''){return {id:ixUid(),name,width,height,deduction:0};}
+function measureLink(tagHashValue,walls){
+  const data=walls.map(w=>[w.name,w.width,w.height,w.deduction]);
+  const bytes=new TextEncoder().encode(JSON.stringify(data));
+  const token=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  return PAGE_URL+'#'+tagHashValue+'~m='+token;
+}
+function sharedMeasurements(tag){
+  const [hash,token]=location.hash.slice(1).split('~m=');
+  const id=unpackTag(hash)?.id||/^t-([a-z0-9]{6})-/.exec(hash)?.[1];
+  if(id!==tag.id||!token||token.length>128000)return null;
+  try{
+    const bytes=Uint8Array.from(atob(token.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+    const list=JSON.parse(new TextDecoder().decode(bytes));
+    if(!Array.isArray(list)||!list.length||list.length>100)return null;
+    const names=new Set();
+    return list.map(row=>{
+      if(!Array.isArray(row)||row.length!==4)throw Error();
+      const [name,width,height,deduction]=row;
+      if(typeof name!=='string'||!name.trim()||name.length>60||names.has(name.trim().toLowerCase())||
+         ![width,height,deduction].every(Number.isFinite)||width<=0||height<=0||width>9999||height>9999||
+         deduction<0||ixQty(width*height-deduction)<=0)throw Error();
+      names.add(name.trim().toLowerCase());
+      return {...newWall(name.trim(),width,height),deduction};
+    });
+  }catch(err){return null;}
+}
+function nextTurnTag(url){
+  const block=h('div',{class:'ix-handoff'},h('b',{text:'Next-turn tag'}),h('p',{class:'fine',text:'Scan or open this link on another device to start with these measurements. The tag carries a snapshot. This browser uses its latest saved measurements.'}),
+    h('a',{href:url,target:'_blank',rel:'noopener',text:'Open measured tag'}));
+  try{
+    const qr=qrcode(0,'M');qr.addData(url);qr.make();
+    const n=qr.getModuleCount(),cell=5,pixels=(n+8)*cell;
+    const image=h('canvas',{width:pixels,height:pixels,role:'img','aria-label':'Next-turn QR with saved measurements'});
+    const ctx=image.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,pixels,pixels);
+    ctx.fillStyle='black';
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))ctx.fillRect((x+4)*cell,(y+4)*cell,cell,cell);
+    image.style.width=Math.max(135,(n+8)*2)+'px';block.prepend(image);
+  }catch(err){block.append(h('p',{class:'fine',text:'Use the measured link for this room. Its setup is too large for a single QR sticker.'}));}
+  return block;
+}
+
+function scanSpec(tag,col){
+  return {tagId:tag.id,job:tag.job||'',room:tag.room||'Room not recorded',surface:tag.surface||'Surface',
+    paint:[BRANDS[col.b].name,col.name,col.code,tag.product,tag.sheen].filter(Boolean).join(' · ')};
+}
+async function beginInspection(tag,col){
+  if(ixDialog.open)return;
+  const s={spec:scanSpec(tag,col),tagHashValue:tagHash(tag),demo:tag.id==='ex204w',revision:0,orders:[],cards:[],dirty:false,busy:false};
+  ixSession=s;ixBody.textContent='';ixMsg('Loading saved measurements…');
+  $('ixRoom').textContent=[s.spec.job,s.spec.room].filter(Boolean).join(' / ');
+  $('inspectionTitle').textContent='Surface inspection';ixDialog.showModal();
+  try{
+    s.db=await openInspectionDB();
+    const tx=s.db.transaction(['rooms','orders']);
+    const [room,orders]=await Promise.all([asResult(tx.objectStore('rooms').get(tag.id)),asResult(tx.objectStore('orders').index('tagId').getAll(tag.id))]);
+    if(ixSession!==s)return;
+    s.revision=room?.revision||0;
+    s.walls=room?.walls||sharedMeasurements(tag)||(s.demo?[newWall('Sofa wall',12,8)]:[newWall()]);
+    s.orders=orders.sort((a,b)=>b.created-a.created);
+    ixEditor(s);
+  }catch(err){if(ixSession===s)ixMsg('This browser could not open inspection storage. Enable site storage and reopen the tag.');}
+}
+function ixClose(){
+  if(ixSession?.busy)return;
+  if(ixSession?.dirty&&!confirm('Leave this inspection and discard unsaved changes?'))return;
+  ixDialog.close();ixSession=null;
+}
+$('ixClose').addEventListener('click',ixClose);
+ixDialog.addEventListener('cancel',e=>{e.preventDefault();ixClose();});
+function ixEditor(s){
+  s.cards=[];s.dirty=false;ixBody.textContent='';ixMsg('');$('inspectionTitle').textContent='Surface inspection';
+  const wallMode=s.spec.surface.toLowerCase()==='walls';
+  s.item=wallMode?'wall':'section';
+  const area=h('div'),total=h('strong',{text:'$0.00'}),history=h('details',{class:'ix-no-print'});
+  s.total=total;s.area=area;
+  const scope=h('p',{text:s.spec.surface+' · '+s.spec.paint});
+  const instructions=h('p',{class:'fine',text:'Inspect each surface you want to include. Measurements and work orders are saved in this browser for this tag.'});
+  ixBody.append(scope,instructions);
+  if(s.demo){
+    const example=ixButton('Use Unit 204 example',()=>{
+      const c=s.cards.find(x=>x.name.value.trim().toLowerCase()==='sofa wall');
+      if(!c){ixMsg('Add a section named Sofa wall to use the sample, or enter your own findings.');return;}
+      c.condition.value='Heavy scuffs';c.action.value='Repaint';c.basis.value='Per wall';c.rate.value='85';
+      c.notes.value='Repaint corner to corner. Other walls and trim are outside this scope.';
+      s.dirty=true;c.refresh();ixMsg('Sample findings applied. Confirm the measurements and rate before generating.');
+    });
+    ixBody.append(h('div',{class:'ix-actions'},example,h('span',{class:'fine',text:'Sample sofa wall: 12 × 8 ft. Illustrative repaint rate: $85 per wall.'})));
+  }
+  ixBody.append(area);
+  s.walls.forEach(w=>addInspectionCard(s,w));
+  ixBody.append(h('div',{class:'ix-actions'},
+    ixButton('Add '+s.item,()=>{if(s.cards.length>=100){ixMsg('Use a separate tag for more than 100 surfaces.');return;}const c=addInspectionCard(s,newWall());s.dirty=true;c.measure.open=true;c.name.focus();}),
+    ixButton('Save measurements',()=>persistInspection(s,false))));
+  const file=h('input',{type:'file',accept:'image/*'});s.photo=file;
+  ixBody.append(ixField('Inspection photo (optional)',file));
+  ixBody.append(h('div',{class:'ix-total'},h('span',{text:'Work order total'}),total),
+    h('div',{class:'ix-actions'},ixButton('Generate priced work order',()=>persistInspection(s,true),true)));
+  if(s.orders.length){
+    history.append(h('summary',{text:'Saved work orders ('+s.orders.length+')'}));
+    s.orders.forEach(order=>history.append(ixButton(order.number+' · '+ixMoney.format(order.total/100),()=>{
+      if(s.dirty&&!confirm('View this saved order and discard unsaved changes?'))return;
+      ixReport(s,order);
+    })));
+    ixBody.append(history);
+  }
+  file.onchange=()=>{s.dirty=true;};
+  ixDialog.scrollTop=0;
+}
+function addInspectionCard(s,w){
+  const box=h('section',{class:'ix-card'}), heading=h('b'),dimensions=h('span',{class:'fine'});
+  const name=h('input',{type:'text',maxlength:60,required:true});name.value=w.name;
+  const width=ixNumber(w.width,.01,9999),height=ixNumber(w.height,.01,9999),deduct=ixNumber(w.deduction,0,99999999);
+  const measure=h('details',{class:'ix-measure'},h('summary',{text:'Edit measurements'}),
+    h('div',{class:'ix-grid'},ixField('Surface name',name),ixField('Width (ft)',width),ixField('Height (ft)',height),ixField('Opening deductions (sq ft)',deduct)));
+  measure.open=!name.value;
+  const condition=ixSelect('Select condition',conditionOptions),action=ixSelect('Select work',workOptions);
+  const single='Per '+s.item,basis=ixSelect('Select basis',[single,'Per sq ft']);basis.value=single;
+  const rate=ixNumber('',0,999999),notes=h('textarea',{rows:2,maxlength:500});
+  const amount=h('b'),price=h('div',{class:'ix-grid'},ixField('Price basis',basis),ixField('Agreed rate ($)',rate),h('div',null,h('span',{class:'lbl',text:'Line total'}),amount));
+  const c={id:w.id,box,measure,name,width,height,deduct,condition,action,basis,rate,notes,
+    net:()=>ixQty(width.valueAsNumber*height.valueAsNumber-deduct.valueAsNumber),
+    quantity:()=>basis.value==='Per sq ft'?c.net():1,
+    cents:()=>action.value&&action.value!=='No work'?Math.round(c.quantity()*Math.round(rate.valueAsNumber*100)):0};
+  c.refresh=()=>{
+    heading.textContent=name.value||'New '+s.item;
+    dimensions.textContent=Number.isFinite(c.net())?width.value+' × '+height.value+' ft · '+c.net()+' net sq ft':'Enter measurements';
+    price.hidden=!action.value||action.value==='No work';
+    amount.textContent=Number.isFinite(c.cents())?ixMoney.format(c.cents()/100):'Enter rate';
+    const total=s.cards.reduce((sum,x)=>sum+x.cents(),0);s.total.textContent=Number.isFinite(total)?ixMoney.format(total/100):'Pending rate';
+  };
+  box.append(h('div',{class:'ix-bar'},heading,dimensions),measure,h('div',{class:'ix-grid'},ixField('Observed condition',condition),ixField('Work needed',action)),price,ixField('Scope notes (optional)',notes));
+  box.append(ixButton('Remove this section',()=>{s.cards=s.cards.filter(item=>item!==c);box.remove();s.dirty=true;c.refresh();}));
+  box.addEventListener('input',()=>{s.dirty=true;c.refresh();});
+  box.addEventListener('change',()=>{s.dirty=true;c.refresh();});
+  s.cards.push(c);s.area.append(box);c.refresh();return c;
+}
+function ixIssue(control,msg){control.focus();throw Error(msg);}
+function collectInspection(s,withOrder){
+  if(!s.cards.length)throw Error('Add at least one measured surface.');
+  const names=new Set(), walls=[], lines=[];
+  for(const c of s.cards){
+    for(const input of [c.name,c.width,c.height,c.deduct]){
+      if(!input.value.trim()||!input.checkValidity()){c.measure.open=true;ixIssue(input,'Enter a surface name, positive width and height, and a valid opening deduction.');}
+    }
+    const name=c.name.value.trim();
+    if(names.has(name.toLowerCase())){c.measure.open=true;ixIssue(c.name,'Give each measured surface a distinct name.');}
+    names.add(name.toLowerCase());
+    if(c.net()<=0){c.measure.open=true;ixIssue(c.deduct,'Opening deductions must leave a positive paintable area.');}
+    const wall={id:c.id,name,width:c.width.valueAsNumber,height:c.height.valueAsNumber,deduction:c.deduct.valueAsNumber};
+    walls.push(wall);
+    if(!withOrder||(!c.condition.value&&!c.action.value&&!c.notes.value.trim()))continue;
+    if(!c.condition.value)ixIssue(c.condition,'Select the observed condition for '+name+'.');
+    if(!c.action.value)ixIssue(c.action,'Choose the work needed for '+name+'.');
+    if(c.action.value!=='No work'&&(!c.basis.value||!c.rate.checkValidity()))ixIssue(c.basis.value?c.rate:c.basis,'Enter the agreed price basis and rate for '+name+'.');
+    const noWork=c.action.value==='No work';
+    lines.push({...wall,area:c.net(),condition:c.condition.value,action:c.action.value,notes:c.notes.value.trim(),
+      basis:noWork?'':c.basis.value,quantity:noWork?0:c.quantity(),rate:noWork?0:c.rate.valueAsNumber,cents:c.cents()});
+  }
+  if(withOrder&&!lines.length)throw Error('Record a condition and choose the work needed on at least one surface.');
+  return {walls,lines};
+}
+async function inspectionPhoto(file){
+  if(!file)return '';
+  if(file.size>15*1024*1024)throw Error('Choose a photo smaller than 15 MB.');
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();img.src=url;await img.decode();
+    const scale=Math.min(1,1000/Math.max(img.width,img.height));
+    const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);return canvas.toDataURL('image/jpeg',.75);
+  }catch(err){throw Error('This photo could not be opened. Choose a JPEG or PNG image.');}
+  finally{URL.revokeObjectURL(url);}
+}
+async function persistInspection(s,withOrder){
+  if(s.busy)return;
+  let savedRevision,order,data;
+  try{
+    data=collectInspection(s,withOrder);s.busy=true;ixBody.inert=true;ixMsg('Saving…');
+    if(withOrder){
+      const id=ixUid();
+      order={id,number:'WO-'+id.slice(0,8).toUpperCase(),tagId:s.spec.tagId,created:Date.now(),spec:{...s.spec},nextTag:measureLink(s.tagHashValue,data.walls),lines:data.lines,
+        total:data.lines.reduce((sum,line)=>sum+line.cents,0),photo:await inspectionPhoto(s.photo.files[0])};
+    }
+    await new Promise((resolve,reject)=>{
+      const tx=s.db.transaction(['rooms','orders'],'readwrite'),rooms=tx.objectStore('rooms'),request=rooms.get(s.spec.tagId);
+      let conflict=false;
+      request.onsuccess=()=>{
+        const existing=request.result,revision=existing?.revision||0;
+        if(revision!==s.revision&&JSON.stringify(existing?.walls)!==JSON.stringify(data.walls)){conflict=true;tx.abort();return;}
+        savedRevision=revision+1;rooms.put({tagId:s.spec.tagId,revision:savedRevision,walls:data.walls});
+        if(order)tx.objectStore('orders').add(order);
+      };
+      tx.oncomplete=resolve;
+      tx.onabort=()=>reject(Error(conflict?'Measurements changed in another tab. Reopen this inspection to use the latest measurements.':'Could not save on this device. Check available browser storage and try again.'));
+    });
+    s.walls=data.walls;s.revision=savedRevision;
+    if(order){s.orders.unshift(order);ixReport(s,order);}
+    else{s.dirty=s.cards.some(c=>c.condition.value||c.action.value||c.notes.value.trim())||!!s.photo.files.length;ixMsg('Measurements saved for the next turn in this browser.');}
+  }catch(err){ixMsg(err.message);}
+  finally{s.busy=false;ixBody.inert=false;}
+}
+function ixReport(s,order){
+  s.dirty=false;ixMsg('');ixBody.textContent='';$('inspectionTitle').textContent='Priced work order';
+  const when=new Date(order.created).toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric'});
+  const doc=h('article',{class:'ix-order'},h('b',{text:order.number+' · '+when}),
+    h('p',{text:[order.spec.job,order.spec.room,order.spec.surface].filter(Boolean).join(' / ')}),
+    h('p',{text:order.spec.paint}));
+  if(s.demo)doc.append(h('p',{class:'fine',text:'Unit 204 demonstration. Confirm field measurements and agreed rates before authorizing work.'}));
+  for(const line of order.lines){
+    const terms=line.action==='No work'?'No charge':line.quantity+' '+(line.basis==='Per sq ft'?'sq ft':line.basis.slice(4))+' × '+ixMoney.format(line.rate);
+    doc.append(h('div',{class:'ix-order-line'},h('div',{class:'ix-bar'},h('b',{text:line.name+' · '+line.action}),h('b',{text:ixMoney.format(line.cents/100)})),
+      h('p',{text:line.condition+' · '+line.width+' × '+line.height+' ft'+(line.deduction?' less '+line.deduction+' sq ft openings':'')+' · '+line.area+' net sq ft'}),
+      h('p',{text:terms}),line.notes?h('p',{text:line.notes}):null));
+  }
+  if(order.photo)doc.append(h('img',{class:'ix-photo',src:order.photo,alt:'Inspection photo'}));
+  doc.append(h('div',{class:'ix-total'},h('span',{text:'Work order total (USD)'}),h('strong',{text:ixMoney.format(order.total/100)})));
+  if(order.nextTag)doc.append(nextTurnTag(order.nextTag));
+  ixBody.append(doc,h('p',{class:'fine ix-no-print',text:'Work order and measurements saved in this browser. Share a copy with Print / Save PDF.'}),
+    h('div',{class:'ix-actions ix-no-print'},ixButton('Print / Save PDF',()=>window.print(),true),ixButton('Start next turn',()=>ixEditor(s))));
+  ixDialog.scrollTop=0;
+}
+
 /* ---------- phone ---------- */
 function renderPhone(){
   var scr=$('screen'),tag=phoneTag(),col=state.byKey.get(tag.key),draft=state.phoneMode==='draft';
@@ -675,7 +964,8 @@ function renderPhone(){
     dl.append(h('dt',{text:'Screen'}),h('dd',{class:'mono',text:'#'+col.hex+', approximate'}));
     body.append(dl);
   }
-  body.append(h('button',{type:'button',class:'btn primary',id:'orderbtn','aria-expanded':state.orderOpen?'true':'false','aria-controls':'orderpanel',text:state.orderOpen?'Hide order':'Order this paint',
+  if(!draft&&!tag.missing)body.append(ixButton('Start inspection',()=>beginInspection(tag,col),true));
+  body.append(h('button',{type:'button',class:'btn',id:'orderbtn','aria-expanded':state.orderOpen?'true':'false','aria-controls':'orderpanel',text:state.orderOpen?'Hide order':'Order this paint',
     onclick:function(){state.orderOpen=!state.orderOpen;renderPhone();}}));
   if(state.orderOpen){
     var size=h('select',{id:'osize'},['1 gallon','5 gallons','1 quart'].map(function(s){return h('option',{value:s,text:s});}));size.value=state.order.size;
@@ -711,7 +1001,7 @@ function setTab(tab){
   try{window.scrollTo(0,0);}catch(e){}
 }
 function route(first){
-  var hsh=(location.hash||'').replace(/^#/,''),L=unpackTag(hsh),m=/^t-([a-z0-9]{6})-([a-z0-9-]{3,40})$/.exec(hsh);
+  var hsh=(location.hash||'').replace(/^#/,'').split('~m=')[0],L=unpackTag(hsh),m=/^t-([a-z0-9]{6})-([a-z0-9-]{3,40})$/.exec(hsh);
   if(L){state.activeId=L.id;state.linkTag=L;state.activeKeyHint='';state.tab='scan';state.phoneMode='tag';if(first)state.guest=true;}
   else if(m){state.activeId=m[1];state.activeKeyHint=m[2];state.linkTag=null;state.tab='scan';state.phoneMode='tag';if(first)state.guest=true;}
   else if(hsh==='colors'||hsh==='new-tag'){state.tab=hsh;state.phoneMode='draft';}
