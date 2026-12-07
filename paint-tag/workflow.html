@@ -6,7 +6,11 @@
 const view=document.querySelector('#view'),err=document.querySelector('#error');
 function el(tag,text,parent=view){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
 function input(label,type='text'){const wrap=el('label',label),n=el('input','',wrap);n.type=type;return n}
-function button(label,fn){el('button',label).onclick=()=>{try{fn()}catch(e){err.textContent=e.message}}}
+function button(label,fn){
+  const control=el('button',label);
+  control.onclick=async()=>{control.disabled=true;err.textContent='';try{await fn()}catch(e){err.textContent=e.message}finally{control.disabled=false}};
+  return control;
+}
 function need(v,m){if(!v)throw Error(m);return v}
 function pack(o){return btoa(Array.from(new TextEncoder().encode(JSON.stringify(o)),b=>String.fromCharCode(b)).join('')).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')}
 function unpack(s){return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))))}
@@ -17,9 +21,68 @@ function save(s){localStorage.setItem(key,JSON.stringify(s))}
 function link(o){return location.href.split(/[?#]/)[0]+'#'+pack(o)}
 function delivery(to,subject,o,photo=false){const url=link(o);el('p',photo?'Send the completion link and attach your finished-work photo to the email.':'Send this link to '+to+'.');const a=el('a','Open email draft');a.href='mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(subject+' · '+id)+'&body='+encodeURIComponent(subject+'\n\n'+url);button('Copy link',()=>navigator.clipboard.writeText(url).then(()=>err.textContent='Link copied.').catch(()=>prompt('Copy this link',url))); }
 function start(title,scope){view.replaceChildren();err.textContent='';el('small',id);el('h2',title);const d=el('details','');el('summary','Scope and price',d);el('pre',scope,d)}
+async function digest(file){
+  const bytes=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function decodePhoto(file){
+  need(file&&file.size&&file.size<=32*1024*1024,'Choose a photo up to 32 MB.');
+  const src=URL.createObjectURL(file),img=new Image();
+  try{img.src=src;await img.decode();return img}
+  catch{throw Error('This image could not be opened. Choose a JPEG, PNG, or WebP photo.')}
+  finally{URL.revokeObjectURL(src)}
+}
+async function completionAttachment(file){
+  const img=await decodePhoto(file);
+  const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+  canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.82));
+  need(blob,'Could not prepare the photo. Please try again.');
+  return new File([blob],id+' completion.jpg',{type:'image/jpeg'});
+}
+function painterCompletion(p){
+  el('p',p.time);
+  const picker=input('Finished-work photo','file');picker.accept='image/jpeg,image/png,image/webp';
+  button('Report work complete',async()=>{
+    const file=await completionAttachment(picker.files[0]);
+    const reply={kind:'reply',id,action:'Complete',detail:p.time,token:p.token,photoHash:await digest(file)};
+    start('Send completion photo',p.scope);
+    const src=URL.createObjectURL(file),img=el('img','');img.src=src;img.alt='Painter completion photo';
+    const subject='Painting complete · '+id,url=link(reply);
+    if(navigator.canShare?.({files:[file]})){
+      button('Share photo and response',()=>navigator.share({files:[file],title:subject,text:subject+' '+url}));
+    }
+    el('p','To send by email, save the photo below and attach that file to the prepared email. The response link identifies this exact photo.');
+    const dl=el('a','Save completion photo');dl.href=src;dl.download=file.name;
+    delivery(p.manager,subject,reply);
+  });
+}
+function managerCompletion(s){
+  if(!s.photo){
+    const picker=input('Completion photo from the painter','file');picker.accept='image/jpeg,image/png,image/webp';
+    button('Review completion photo',async()=>{
+      const file=need(picker.files[0],'Choose the photo attached to the painter’s response.');
+      if(s.photoHash)need(await digest(file)===s.photoHash,'This photo does not match the painter’s submission. Choose the original attachment.');
+      await decodePhoto(file);
+      const reviewFile=s.photoHash?file:await completionAttachment(file);
+      const photo=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('Could not read the photo.'));r.readAsDataURL(reviewFile)});
+      const current=read();need(current.stage==='complete'&&current.token===s.token,'The order changed. Reopen it to continue.');
+      save({...current,photo});manager();
+    });
+    return;
+  }
+  button('Approve and close',()=>{
+    const current=read();need(current.stage==='complete'&&current.photo,'Reopen the order to check its status.');
+    save({...current,stage:'closed',approvedAt:new Date().toISOString()});manager();
+  });
+}
 function painter(p){start(p.stage==='scheduled'?'3 · Confirmed schedule':'2 · Respond to the work order',p.scope);el('p','Assigned to '+p.painter);
 function respond(action,detail){const reply={id,kind:'reply',token:p.token,action,detail};start('Send your response',p.scope);el('p',action+' · '+detail);delivery(p.manager,'Painter response',reply,action==='Complete')}
-if(p.stage==='scheduled'){el('p',p.time);button('Report work complete',()=>respond('Complete',p.time));return}
+if(p.stage==='scheduled'){painterCompletion(p);return}
 el('p','Available times · '+p.slots.join(' / '));const times=el('select','');times.setAttribute('aria-label','Offered time');for(const slot of p.slots)el('option',slot,times);
 button('Accept work and selected time',()=>respond('Accept',times.value));const msg=input('Alternative date and time, question, or decline reason');for(const action of ['Propose another time','Ask a question','Decline'])button(action,()=>respond(action,need(msg.value.trim(),'Enter a message first.')))}
 function share(s){delivery(s.painter,s.stage==='scheduled'?'Painting appointment confirmed':'Painting work order',{id,kind:'offer',stage:s.stage,painter:s.painter,manager:s.manager,scope:s.scope,slots:s.slots,time:s.time,token:s.token})}
@@ -32,9 +95,11 @@ const d=el('details','');d.open=s.stage!=='waiting';el('summary',s.stage==='draf
 const p=input('Painter email','email'),m=input('Manager reply email','email'),t=input('Available dates and times, including time zone (one per line)');const slots=document.createElement('textarea');t.replaceWith(slots);p.value=s.painter||'';m.value=s.manager||'';slots.value=(s.slots||[]).join('\n');
 button('Prepare painter invitation',()=>{need(p.value&&p.checkValidity()&&m.value&&m.checkValidity(),'Enter both email addresses.');const choices=slots.value.split('\n').map(x=>x.trim()).filter(Boolean);need(choices.length,'Enter at least one available appointment.');save({scope,stage:'waiting',painter:p.value,manager:m.value,slots:choices,token:crypto.randomUUID()});manager()});Array.from(view.children).slice(before).forEach(n=>d.append(n))}
 if(s.stage==='scheduled')share(s);
-if(s.stage==='complete'){const photo=input('Attach the completion photo received from the painter','file');photo.accept='image/jpeg,image/png,image/webp';button('Approve and close',()=>{const file=photo.files[0];need(file&&['image/jpeg','image/png','image/webp'].includes(file.type)&&file.size<2200000,'Select a JPG, PNG, or WebP photo smaller than 2.2 MB.');const reader=new FileReader();reader.onload=()=>{try{save({...s,stage:'closed',photo:reader.result});manager()}catch(e){err.textContent='Storage full. Try a smaller photo.'}};reader.readAsDataURL(file)})}
 if(s.photo){const img=el('img','');img.alt='Completed work';img.src=s.photo}
+if(s.stage==='complete')managerCompletion(s);
+if(s.approvedAt)el('p','Approved '+new Date(s.approvedAt).toLocaleString());
 const back=el('a','Return to Paint Tag');back.href='./#inspection';if(document.referrer.startsWith(location.origin+'/')&&!packet)back.onclick=e=>{e.preventDefault();history.back()}}
-function reply(p){const s=read();need(s&&s.token===p.token,'Open this response in the manager’s original browser. A replaced invitation is no longer active.');if(s.applied===location.hash){manager();return}need((s.stage==='waiting'&&['Accept','Propose another time','Ask a question','Decline'].includes(p.action))||(s.stage==='scheduled'&&p.action==='Complete'),'This response is no longer current.');need(typeof p.detail==='string'&&(p.action!=='Accept'||s.slots.includes(p.detail)),'Invalid appointment response.');start('Painter response',s.scope);el('p',p.action+' · '+p.detail);button('Apply response to order',()=>{s.action=p.action;s.detail=p.detail;s.feedback=p.action+' · '+p.detail;s.stage=p.action==='Accept'?'scheduled':p.action==='Complete'?'complete':'review';if(p.action==='Accept')s.time=p.detail;s.applied=location.hash;s.token=crypto.randomUUID();save(s);history.replaceState(null,'','?order='+encodeURIComponent(id));manager()})}
+function reply(p){const s=read();need(s&&s.token===p.token,'Open this response in the manager’s original browser. A replaced invitation is no longer active.');if(s.applied===location.hash){manager();return}need((s.stage==='waiting'&&['Accept','Propose another time','Ask a question','Decline'].includes(p.action))||(s.stage==='scheduled'&&p.action==='Complete'),'This response is no longer current.');need(typeof p.detail==='string'&&(p.action!=='Accept'||s.slots.includes(p.detail)),'Invalid appointment response.');start('Painter response',s.scope);el('p',p.action+' · '+p.detail);button('Apply response to order',()=>{need(read()?.token===p.token,'This response was already processed or replaced. Reopen the order.');if(p.action==='Complete')s.photoHash=p.photoHash||null;s.action=p.action;s.detail=p.detail;s.feedback=p.action+' · '+p.detail;s.stage=p.action==='Accept'?'scheduled':p.action==='Complete'?'complete':'review';if(p.action==='Accept')s.time=p.detail;s.applied=location.hash;s.token=crypto.randomUUID();save(s);history.replaceState(null,'','?order='+encodeURIComponent(id));manager()})}
+window.addEventListener('hashchange',()=>location.reload());
 try{if(packet?.kind==='offer')painter(packet);else if(packet?.kind==='reply')reply(packet);else manager()}catch(e){err.textContent=e.message}
 </script></html>
