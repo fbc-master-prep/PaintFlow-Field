@@ -980,10 +980,18 @@ function ixReport(s,order){
   doc.append(h('div',{class:'ix-total'},h('span',{text:'Work order total (USD)'}),h('strong',{text:ixMoney.format(order.total/100)})));
   if(order.nextTag)doc.append(nextTurnTag(order.nextTag));
   ixBody.append(doc,h('p',{class:'fine ix-no-print',text:'Work order and measurements saved in this browser. Share a copy with Print / Save PDF.'}),
-    h('div',{class:'ix-actions ix-no-print'},ixButton('Manage work order',()=>{
+    h('div',{class:'ix-actions ix-no-print'},ixButton('Manage work order',async()=>{
       const summary=[order.spec.job,order.spec.room,order.spec.surface,order.spec.paint,...order.lines.map(l=>l.name+' · '+l.action+' · '+l.area+' sq ft · '+l.condition+' · '+(l.notes||'')+' · '+ixMoney.format(l.cents/100)),'Total '+ixMoney.format(order.total/100)].filter(Boolean).join('\n');
-      try{localStorage.setItem('paint-scope:'+order.number,summary);location.href='workflow.html?order='+encodeURIComponent(order.number);}
-      catch(e){ixMsg('Browser storage is unavailable. Enable it and try again.');}
+      try{
+        const storageKey='paint-manager:'+order.id;
+        const bytes=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+        if(!localStorage.getItem(storageKey))localStorage.setItem(storageKey,bytes());
+        const key=localStorage.getItem(storageKey);
+        const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key));
+        const id=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+        const params=new URLSearchParams({id,key,number:order.number,scope:summary});
+        location.assign('https://paint-tag-work-orders.jamesehigh.chatgpt.site/#'+params);
+      }catch(e){ixMsg('Could not open this work order. Enable browser storage and try again.');}
     },true),ixButton('Print / Save PDF',()=>window.print()),ixButton('Start next turn',()=>ixEditor(s))));
   $('inspectionTitle').focus({preventScroll:true});window.scrollTo(0,0);
 }
