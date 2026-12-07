@@ -67,7 +67,7 @@ input[type="text"],input[type="search"],input[type="date"],input[type="number"],
   .scan{position:static}
   .app:not([data-tab="scan"]) .scan{display:none}
   .app[data-tab="scan"] .work{display:none}
-  .steps{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 -14px 12px;padding:8px 14px;background:var(--bg);border-bottom:1px solid var(--line)}
+  .steps{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0 -14px 12px;padding:8px 14px;background:var(--bg);border-bottom:1px solid var(--line)}
   .steps button{justify-content:center;gap:6px;padding:6px 2px;min-height:46px;font-size:14px;min-width:0}
   .steps .lg{display:none}
   .steps .sm{display:inline}
@@ -82,7 +82,8 @@ input[type="text"],input[type="search"],input[type="date"],input[type="number"],
     <button type="button" data-tab="colors" aria-current="true"><b>1</b><span class="lg">Pick a color</span><span class="sm">Colors</span></button>
     <button type="button" data-tab="new-tag"><b>2</b><span class="lg">Tag the surface</span><span class="sm">Tag</span></button>
     <button type="button" data-tab="saved"><b>3</b><span class="lg">Saved tags</span><span class="sm">Saved</span></button>
-    <button type="button" data-tab="scan" class="only-narrow"><b>4</b><span class="sm">Scan</span></button>
+    <button type="button" data-tab="inspection"><b>4</b><span class="lg">Inspection</span><span class="sm">Inspect</span></button>
+    <button type="button" data-tab="scan" class="only-narrow"><span class="sm">Scan</span></button>
   </nav>
   <div class="cols">
     <section class="work" aria-label="Work area">
@@ -201,7 +202,8 @@ input[type="text"],input[type="search"],input[type="date"],input[type="number"],
             <h3 id="activeTitle">Sticker</h3>
             <canvas class="sticker" id="activeSticker" width="900" height="600" role="img" aria-label="QR sticker for the selected tag"></canvas>
             <div class="row">
-              <button class="btn primary only-narrow" type="button" data-go="scan">See what a scan shows</button>
+              <button class="btn primary" id="inspectSaved" type="button" data-go="inspection">Inspect this tag</button>
+              <button class="btn only-narrow" type="button" data-go="scan">See what a scan shows</button>
               <button class="btn" id="dl" type="button" hidden>Download sticker PNG</button>
               <button class="btn" id="copy" type="button">Copy tag link</button>
             </div>
@@ -216,6 +218,13 @@ input[type="text"],input[type="search"],input[type="date"],input[type="number"],
           </div>
         </div>
       </div>
+      <section class="view" id="view-inspection" aria-labelledby="inspectionTitle">
+        <header class="ix-head"><div><p id="ixRoom"></p><h2 id="inspectionTitle" tabindex="-1">Surface inspection</h2></div>
+          <label class="ix-field ix-picker">Selected tag<select id="ixTagPicker" aria-label="Selected tag"></select></label>
+        </header>
+        <div id="ixMessage" role="status" aria-live="polite"></div>
+        <div id="ixBody"></div>
+      </section>
     </section>
 
 <style>
@@ -260,17 +269,16 @@ input[type="text"],input[type="search"],input[type="date"],input[type="number"],
   </div>
 </main>
 
-<dialog id="inspectionDialog" aria-labelledby="inspectionTitle">
-  <header class="ix-head"><div><p id="ixRoom"></p><h2 id="inspectionTitle">Surface inspection</h2></div><button id="ixClose" class="btn" type="button">Close</button></header>
-  <div id="ixMessage" role="status" aria-live="polite"></div>
-  <div id="ixBody"></div>
-</dialog>
+
 <style>
-#inspectionDialog{width:min(800px,calc(100% - 20px));max-height:92dvh;margin:auto;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);padding:0;box-shadow:0 16px 64px #0004}
-#inspectionDialog::backdrop{background:rgba(12,21,34,.62)}
+.app[data-tab="inspection"] #view-inspection{display:block}
+.app[data-tab="inspection"] .cols{grid-template-columns:minmax(0,1fr)}
+.app[data-tab="inspection"] .scan{display:none}
+.app[data-tab="inspection"] .work{max-width:940px;width:100%;margin:auto}
 .ix-head,.ix-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.ix-head{padding:18px 22px;background:var(--ink);color:var(--bg)}
-.ix-head .btn{color:inherit;border-color:currentColor}
+.ix-head{padding:0 0 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ix-picker{max-width:100%;min-width:min(240px,100%)}
+@media(max-width:420px){.steps button{gap:3px;font-size:12px}.steps button b{width:18px;height:18px}}
 #ixRoom{font-size:13px}.ix-head h2{text-transform:none;letter-spacing:0;font-size:29px}
 #ixBody{padding:18px 22px 24px;display:grid;gap:16px}
 #ixMessage:not(:empty){padding:10px 22px;background:var(--raise);border-bottom:1px solid var(--line)}
@@ -287,10 +295,15 @@ input[type="text"],input[type="search"],input[type="date"],input[type="number"],
 .ix-handoff{display:flow-root;padding:12px;background:var(--raise);border:1px solid var(--line);border-radius:8px;break-inside:avoid}.ix-handoff canvas{float:left;margin-right:14px;max-width:45%;height:auto}.ix-handoff a{color:var(--accent)}
 .ix-photo{max-height:220px;max-width:100%;object-fit:contain}
 @media(max-width:520px){#ixBody,.ix-head{padding:14px}.ix-grid{grid-template-columns:1fr 1fr}.ix-actions .btn{flex:1 1 145px}.ix-head h2{font-size:24px}}
-@media print{body:has(#inspectionDialog[open])>*:not(#inspectionDialog){display:none!important}
-#inspectionDialog[open]{position:static;display:block;width:100%;max-height:none;overflow:visible;border:0;border-radius:0;box-shadow:none;color:#111;background:white}
-#inspectionDialog::backdrop,#inspectionDialog .ix-no-print,#ixMessage{display:none!important}
-.ix-head,.ix-order-line,#ixBody{color:#111;background:white}.ix-order-line{break-inside:avoid}.ix-head button{display:none}.ix-photo{max-height:160px}}
+@media print{
+  body:has(.app[data-tab="inspection"]){background:white;color:#111}
+  body:has(.app[data-tab="inspection"]) .top,.app[data-tab="inspection"] .steps,.app[data-tab="inspection"] .scan,
+  #view-inspection .ix-picker,#view-inspection .ix-no-print,#ixMessage{display:none!important}
+  .app[data-tab="inspection"],.app[data-tab="inspection"] .work{max-width:none;margin:0;padding:0;border:0;background:white}
+  .app[data-tab="inspection"] .cols,#view-inspection .ix-order{display:block}
+  .ix-head,.ix-order-line,#ixBody{color:#111;background:white}
+  .ix-order>*{margin-bottom:10px}.ix-order-line,.ix-handoff{break-inside:avoid}.ix-photo{max-height:160px}
+}
 </style>
 
 <script src="./qrcode.js"></script>
@@ -669,6 +682,7 @@ function drawStickers(){drawSticker($('draftSticker'),draftTag());drawSticker($(
 /* ---------- saved view ---------- */
 function renderSaved(){
   var t=activeTag();
+  $('inspectSaved').disabled=!!t.missing;
   $('activeTitle').textContent='Sticker for '+(t.room||'this tag');
   $('tagurl').textContent=tagUrl(t);
   var notes={loading:'Checking for tags you saved earlier.',
@@ -690,7 +704,7 @@ function renderSaved(){
 }
 
 /* Surface inspections. A room template and a priced order are committed together. */
-const ixDialog=$('inspectionDialog'), ixBody=$('ixBody');
+const ixBody=$('ixBody');
 const conditionOptions=['Good','Light scuffs','Heavy scuffs','Chips or peeling','Patch or repair needed','Other'];
 const workOptions=['No work','Touch up','Repaint','Repair and repaint'];
 const ixMoney=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
@@ -730,7 +744,7 @@ function measureLink(tagHashValue,walls){
   return PAGE_URL+'#'+tagHashValue+'~m='+token;
 }
 function sharedMeasurements(tag){
-  const [hash,token]=location.hash.slice(1).split('~m=');
+  const [hash,token]=inspectionPayload().split('~m=');
   const id=unpackTag(hash)?.id||/^t-([a-z0-9]{6})-/.exec(hash)?.[1];
   if(id!==tag.id||!token||token.length>128000)return null;
   try{
@@ -751,7 +765,7 @@ function sharedMeasurements(tag){
 }
 function nextTurnTag(url){
   const block=h('div',{class:'ix-handoff'},h('b',{text:'Next-turn tag'}),h('p',{class:'fine',text:'Scan or open this link on another device to start with these measurements. The tag carries a snapshot. This browser uses its latest saved measurements.'}),
-    h('a',{href:url,target:'_blank',rel:'noopener',text:'Open measured tag'}));
+    h('a',{href:url,text:'Open measured tag'}));
   try{
     const qr=qrcode(0,'M');qr.addData(url);qr.make();
     const n=qr.getModuleCount(),cell=5,pixels=(n+8)*cell;
@@ -769,11 +783,11 @@ function scanSpec(tag,col){
     paint:[BRANDS[col.b].name,col.name,col.code,tag.product,tag.sheen].filter(Boolean).join(' · ')};
 }
 async function beginInspection(tag,col){
-  if(ixDialog.open)return;
+  if(ixSession?.spec.tagId===tag.id)return;
   const s={spec:scanSpec(tag,col),tagHashValue:tagHash(tag),demo:tag.id==='ex204w',revision:0,orders:[],cards:[],dirty:false,busy:false};
   ixSession=s;ixBody.textContent='';ixMsg('Loading saved measurements…');
   $('ixRoom').textContent=[s.spec.job,s.spec.room].filter(Boolean).join(' / ');
-  $('inspectionTitle').textContent='Surface inspection';ixDialog.showModal();
+  $('inspectionTitle').textContent='Surface inspection';
   try{
     s.db=await openInspectionDB();
     const tx=s.db.transaction(['rooms','orders']);
@@ -785,13 +799,38 @@ async function beginInspection(tag,col){
     ixEditor(s);
   }catch(err){if(ixSession===s)ixMsg('This browser could not open inspection storage. Enable site storage and reopen the tag.');}
 }
-function ixClose(){
-  if(ixSession?.busy)return;
-  if(ixSession?.dirty&&!confirm('Leave this inspection and discard unsaved changes?'))return;
-  ixDialog.close();ixSession=null;
+function leaveInspection(){
+  if(ixSession?.busy)return false;
+  if(ixSession?.dirty&&!confirm('Leave this inspection and discard unsaved changes?'))return false;
+  ixSession=null;
+  return true;
 }
-$('ixClose').addEventListener('click',ixClose);
-ixDialog.addEventListener('cancel',e=>{e.preventDefault();ixClose();});
+function inspectionPayload(){
+  return location.hash.slice(1).replace(/^(?:inspection|saved)\//,'');
+}
+function payloadFor(tag){
+  const payload=inspectionPayload(), raw=payload.split('~m=')[0];
+  const id=unpackTag(raw)?.id||/^t-([a-z0-9]{6})-/.exec(raw)?.[1];
+  return id===tag.id?payload:tagHash(tag);
+}
+function displayInspection(){
+  const current=activeTag(),picker=$('ixTagPicker');
+  const available=userTags().concat(EXAMPLES);
+  if(!available.some(t=>t.id===current.id))available.unshift(current);
+  picker.replaceChildren(...available.map(t=>h('option',{value:t.id,text:[t.room||t.id,t.surface].filter(Boolean).join(' · ')})));
+  picker.value=current.id;
+  const color=state.byKey.get(current.key);
+  if(color&&!current.missing){beginInspection(current,color);return;}
+  $('ixRoom').textContent=current.room||'Saved tag';
+  $('inspectionTitle').textContent='Surface inspection';ixBody.replaceChildren();
+  ixMsg(!state.libReady?'Loading paint information…':'This tag has no complete paint record. Choose another saved tag.');
+}
+$('ixTagPicker').addEventListener('change',function(){
+  const tag=findTag(this.value);
+  if(!tag||!leaveInspection()){this.value=state.activeId;return;}
+  state.activeId=tag.id;state.linkTag=null;state.activeKeyHint=tag.key;
+  setHash('inspection/'+payloadFor(tag));displayInspection();
+});
 function ixEditor(s){
   s.cards=[];s.dirty=false;ixBody.textContent='';ixMsg('');$('inspectionTitle').textContent='Surface inspection';
   const wallMode=s.spec.surface.toLowerCase()==='walls';
@@ -829,7 +868,7 @@ function ixEditor(s){
     ixBody.append(history);
   }
   file.onchange=()=>{s.dirty=true;};
-  ixDialog.scrollTop=0;
+  $('inspectionTitle').focus({preventScroll:true});window.scrollTo(0,0);
 }
 function addInspectionCard(s,w){
   const box=h('section',{class:'ix-card'}), heading=h('b'),dimensions=h('span',{class:'fine'});
@@ -942,7 +981,7 @@ function ixReport(s,order){
   if(order.nextTag)doc.append(nextTurnTag(order.nextTag));
   ixBody.append(doc,h('p',{class:'fine ix-no-print',text:'Work order and measurements saved in this browser. Share a copy with Print / Save PDF.'}),
     h('div',{class:'ix-actions ix-no-print'},ixButton('Print / Save PDF',()=>window.print(),true),ixButton('Start next turn',()=>ixEditor(s))));
-  ixDialog.scrollTop=0;
+  $('inspectionTitle').focus({preventScroll:true});window.scrollTo(0,0);
 }
 
 /* ---------- phone ---------- */
@@ -964,7 +1003,7 @@ function renderPhone(){
     dl.append(h('dt',{text:'Screen'}),h('dd',{class:'mono',text:'#'+col.hex+', approximate'}));
     body.append(dl);
   }
-  if(!draft&&!tag.missing)body.append(ixButton('Start inspection',()=>beginInspection(tag,col),true));
+  if(!draft&&!tag.missing)body.append(ixButton('Start inspection',()=>setTab('inspection'),true));
   body.append(h('button',{type:'button',class:'btn',id:'orderbtn','aria-expanded':state.orderOpen?'true':'false','aria-controls':'orderpanel',text:state.orderOpen?'Hide order':'Order this paint',
     onclick:function(){state.orderOpen=!state.orderOpen;renderPhone();}}));
   if(state.orderOpen){
@@ -987,25 +1026,31 @@ function renderPhone(){
 /* ---------- shell ---------- */
 function renderTabs(){
   var t=effTab();$('app').setAttribute('data-tab',t);
+  if(t==='inspection')displayInspection();
   if(state.guest)document.body.setAttribute('data-guest','1');else document.body.removeAttribute('data-guest');
   Array.prototype.forEach.call($('steps').querySelectorAll('button'),function(b){b.setAttribute('aria-current',b.getAttribute('data-tab')===t?'true':'false');});
 }
 function renderAll(){renderTabs();renderFilters();renderGrid();renderPicked();drawStickers();renderSaved();renderPhone();}
 function setTab(tab){
+  if(state.tab==='inspection'&&(tab==='inspection'||!leaveInspection()))return;
   state.tab=tab;state.guest=false;
   if(tab==='colors'||tab==='new-tag')state.phoneMode='draft';
-  if(tab==='saved')state.phoneMode='tag';
+  if(tab==='saved'||tab==='inspection')state.phoneMode='tag';
   if(tab==='colors'||tab==='new-tag')setHash(tab);
-  else if(state.phoneMode==='tag')setHash(tagHash(activeTag()));
+  else if(tab==='inspection'||tab==='saved')setHash(tab+'/'+payloadFor(activeTag()));
+  else if(state.phoneMode==='tag')setHash(payloadFor(activeTag()));
   renderTabs();drawStickers();renderSaved();renderPhone();
   try{window.scrollTo(0,0);}catch(e){}
 }
 function route(first){
-  var hsh=(location.hash||'').replace(/^#/,'').split('~m=')[0],L=unpackTag(hsh),m=/^t-([a-z0-9]{6})-([a-z0-9-]{3,40})$/.exec(hsh);
-  if(L){state.activeId=L.id;state.linkTag=L;state.activeKeyHint='';state.tab='scan';state.phoneMode='tag';if(first)state.guest=true;}
-  else if(m){state.activeId=m[1];state.activeKeyHint=m[2];state.linkTag=null;state.tab='scan';state.phoneMode='tag';if(first)state.guest=true;}
-  else if(hsh==='colors'||hsh==='new-tag'){state.tab=hsh;state.phoneMode='draft';}
-  else if(hsh==='saved'){state.tab='saved';state.phoneMode='tag';}
+  const fragment=location.hash.slice(1);
+  const target=fragment.startsWith('inspection/')?'inspection':fragment.startsWith('saved/')?'saved':'scan';
+  var hsh=inspectionPayload().split('~m=')[0],L=unpackTag(hsh),m=/^t-([a-z0-9]{6})-([a-z0-9-]{3,40})$/.exec(hsh);
+  if(L){state.activeId=L.id;state.linkTag=L;state.activeKeyHint='';state.tab=target;state.phoneMode='tag';state.guest=first&&target==='scan';}
+  else if(m){state.activeId=m[1];state.activeKeyHint=m[2];state.linkTag=null;state.tab=target;state.phoneMode='tag';state.guest=first&&target==='scan';}
+  else if(hsh==='colors'||hsh==='new-tag'){state.tab=hsh;state.phoneMode='draft';state.guest=false;}
+  else if(hsh==='saved'||hsh==='inspection'){state.tab=hsh;state.phoneMode='tag';state.guest=false;}
+  else if(!hsh){state.tab='colors';state.phoneMode='draft';state.guest=false;}
 }
 function note(msg){$('actnote').textContent=msg;}
 
@@ -1059,6 +1104,7 @@ $('dl').addEventListener('click',function(){
 });
 window.addEventListener('hashchange',function(){
   var cur=(location.hash||'').replace(/^#/,'');if(cur===state.lastHash)return;
+  if(state.tab==='inspection'&&!leaveInspection()){history.replaceState(null,'','#'+state.lastHash);return;}
   state.lastHash=cur;route(false);renderAll();
 });
 if(mqWide.addEventListener)mqWide.addEventListener('change',renderTabs);
@@ -1067,7 +1113,7 @@ if(mqWide.addEventListener)mqWide.addEventListener('change',renderTabs);
 STARTER.forEach(function(r){state.starterKeys.add(keyOf(r[0],r[1]));});
 loadColors(STARTER);
 state.selected=state.byKey.get('sw-7008')||state.colors[0];
-initForm();route(true);initStore();renderAll();
+initForm();state.lastHash=location.hash.slice(1);route(true);initStore();renderAll();
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(drawStickers);
 fetch('colors.json').then(function(r){if(!r.ok)throw new Error('load');return r.json();}).then(function(rows){
   if(!Array.isArray(rows)||rows.length<STARTER.length)throw new Error('shape');
